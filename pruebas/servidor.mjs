@@ -1,0 +1,63 @@
+// Prueba el servidor con una base de datos y un Google simulados. No toca ninguna cuenta real.
+import { PGlite } from '@electric-sql/pglite'; import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
+import { spawn } from 'child_process'; import http from 'http'; import fs from 'fs'; import assert from 'assert';
+const db = new PGlite(); await db.exec('create schema compras; create table compras.secreta(x int);' + fs.readFileSync('base-de-datos/1-esquema.sql', 'utf8') + fs.readFileSync('base-de-datos/2-listas.sql', 'utf8') + fs.readFileSync('base-de-datos/3-ia.sql', 'utf8') + fs.readFileSync('base-de-datos/4-pagina.sql', 'utf8') + "insert into dj.reglas (texto) values ('Nada de Morat');");
+await db.exec(`insert into dj.listas (nombre) values ('Prueba'); insert into dj.lista_canciones (lista_id, posicion, video_id, titulo, canal) values (1,1,'a','A','X'),(1,2,'borrado','B','X'),(1,3,'corte','C','X'),(1,4,'d','D','X')`);
+const pg = new PGLiteSocketServer({ db, port: 5499, host: '127.0.0.1', maxConnections: 5 }); await pg.start();
+let agregadas = [], creadas = 0, corte = 5, preguntas = [], borradas = [], canal = 'UC1', alcance = 'https://www.googleapis.com/auth/youtube';
+http.createServer((q, r) => {
+  const u = new URL(q.url, 'http://x'), j = (o, s = 200) => { r.writeHead(s, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
+  if (u.pathname === '/token') { let b = ''; q.on('data', d => b += d).on('end', () => { const p = new URLSearchParams(b); if (p.get('code') === 'malo') return j({ error: 'invalid_grant' }, 400); assert.equal(p.get('client_secret'), 'sec'); j({ access_token: 'acc', refresh_token: 'ref', scope: alcance }); }); return; }
+  if (u.pathname === '/ia') { let b = ''; q.on('data', d => b += d).on('end', () => { b = JSON.parse(b); preguntas.push(b); if (preguntas.length === 1) return j({ error: { message: 'lleno' } }, 429);
+    j({ status: 'completed', steps: [{ type: 'thought' }, { type: 'model_output', content: [{ type: 'text', text: JSON.stringify({ nombre: 'Rumba', comentario: 'Ja', canciones: [{ n: 2, titulo: '', artista: '' }, { n: 2, titulo: '', artista: '' }, { n: 99, titulo: '', artista: '' }, { n: 0, titulo: 'Canción Buena', artista: 'Alguien' }, { n: 0, titulo: 'Inventada', artista: 'Nadie' }] }) }] }] }); }); return; }
+  assert.equal(q.headers.authorization, 'Bearer acc');
+  if (u.pathname === '/yt/channels') return j({ items: [{ id: canal, snippet: { title: 'Prueba' } }] });
+  if (q.method === 'DELETE') { borradas.push(u.searchParams.get('id')); r.writeHead(204); return r.end(); }
+  if (u.pathname === '/yt/playlistItems' && q.method === 'GET') return j({ items: [{ id: 'item-' + u.searchParams.get('videoId') }] });
+  if (q.method === 'POST') { let b = ''; q.on('data', d => b += d).on('end', () => {
+    b = JSON.parse(b); if (u.pathname === '/yt/playlists') { creadas++; assert.equal(b.status.privacyStatus, 'private'); return j({ id: 'PL1' }); }
+    const id = b.snippet.resourceId.videoId; assert.equal(b.snippet.playlistId, 'PL1');
+    if (id === 'borrado') return j({ error: { errors: [{ reason: 'videoNotFound' }] } }, 404);
+    if (id === 'corte' && corte-- > 0) { return j({ error: { errors: [{ reason: 'SERVICE_UNAVAILABLE' }] } }, 409); }
+    agregadas.push(id); j({ id: 'x' }); }); return; }
+  if (u.pathname === '/yt/search') return j({ items: [{ id: { videoId: 'nueva1' }, snippet: { title: 'ALGUIEN - Cancion buena (Video)', channelTitle: 'Alguien Oficial' } }] });
+  const v = (id, c, ch) => ({ id, snippet: { title: 'T' + id, categoryId: c, channelTitle: ch } });
+  j(u.searchParams.get('pageToken') ? { items: [v('c', '10', 'MarcAnthonyVEVO')] } : { items: [v('a', '10', 'Joe Arroyo - Topic'), v('b', '20', 'Juegos')], nextPageToken: 'p2' });
+}).listen(8301);
+const s = spawn(process.env.DENO || 'deno', ['run', '-A', '--node-modules-dir=none', 'servidor/index.ts'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DJ_PUERTO: '8302', SUPABASE_DB_URL: 'postgres://postgres:postgres@127.0.0.1:5499/postgres?sslmode=disable', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'sec', DJ_RAIZ: 'http://localhost:8302/dj', DJ_G_TOKEN: 'http://localhost:8301/token', DJ_YT: 'http://localhost:8301/yt', DJ_IA: 'http://localhost:8301/ia', GEMINI_API_KEY: 'k', DJ_PAGINA: 'http://localhost:9/dj/' } });
+let salida = ''; s.stderr.on('data', d => salida += d); s.stdout.on('data', d => salida += d);
+const U = 'http://localhost:8302/dj/', f = (x, o) => fetch(U + x, { redirect: 'manual', ...o });
+try {
+  for (let i = 0; ; i++) { try { await f('nada'); break; } catch (e) { if (i > 80) throw e; await new Promise(r => setTimeout(r, 300)); } }
+  assert.deepEqual(await (await f('estado')).json(), { claves: true, ia: true, conectado: false });
+  const entrar = async () => { const r = await f('entrar'); assert.equal(r.status, 302); return [new URL(r.headers.get('location')).searchParams.get('state'), r.headers.get('set-cookie').split(';')[0]]; };
+  let [e, c] = await entrar();
+  assert.equal((await f(`volver?code=x&state=${e}`)).status, 400, 'sin la galleta del navegador no entra');
+  assert.equal((await f(`volver?code=x&state=${e}`, { headers: { cookie: c } })).status, 400, 'cada intento sirve una vez');
+  [e, c] = await entrar(); assert.equal((await f(`volver?code=malo&state=${e}`, { headers: { cookie: c } })).status, 401);
+  alcance = 'openid'; [e, c] = await entrar(); assert.equal((await f(`volver?code=x&state=${e}`, { headers: { cookie: c } })).status, 400); alcance = 'https://www.googleapis.com/auth/youtube';
+  [e, c] = await entrar(); let r = await f(`volver?code=x&state=${e}`, { headers: { cookie: c } }); assert.equal(r.status, 302, await r.text());
+  const llave = r.headers.get('location').split('#sesion=')[1]; assert.ok(llave.length > 40);
+  assert.equal((await f('gustos', { method: 'POST' })).status, 401);
+  assert.deepEqual(await (await f('gustos', { method: 'POST', headers: { authorization: 'Bearer ' + llave } })).json(), { canciones: 2, vistos: 3 });
+  const listas = () => f('listas', { method: 'POST' });
+  assert.equal((await listas()).status, 502, 'YouTube se corta a mitad'); assert.deepEqual(await (await listas()).json(), { creada: 1, canciones: 2 });
+  assert.deepEqual(agregadas, ['a', 'corte', 'd'], 'sigue donde quedó, en orden y sin repetir'); assert.equal(creadas, 1); assert.deepEqual(await (await listas()).json(), { pendientes: 0 });
+  assert.equal((await f('pedir', { method: 'POST', body: '{"pedido":"rumba"}' })).status, 401, 'solo el dueño pide');
+  const yo = (x, o) => f(x, { headers: { authorization: 'Bearer ' + llave }, ...(o && { method: 'POST', body: JSON.stringify(o) }) }).then(r => r.json());
+  const lista = async () => { for (;;) { const l = (await yo('datos')).listas[0]; if (l.estado !== 'armando') return l; await new Promise(r => setTimeout(r, 200)); } };
+  agregadas = []; assert.deepEqual(await yo('pedir', { pedido: 'rumba' }), { id: 2 }); let l = await lista(); assert.equal(l.estado, 'lista', l.error); assert.equal(l.nombre, 'Rumba');
+  assert.deepEqual(agregadas, ['c', 'nueva1'], 'sin repetidas, sin números falsos y sin canciones inventadas'); assert.notEqual(preguntas[0].model, preguntas[1].model);
+  for (const x of ['datos', 'pedir', 'reintentar', 'voto', 'regla', 'olvidar']) assert.equal((await f(x, x === 'datos' ? {} : { method: 'POST', body: '{}' })).status, 401, x);
+  await yo('voto', { lista: 2, video: 'c', voto: -1 }); assert.deepEqual(borradas, ['item-c']); assert.deepEqual((await lista()).canciones.map(c => c.v), ['nueva1']);
+  await yo('voto', { lista: 2, video: 'nueva1', voto: 1 }); assert.equal((await lista()).canciones[0].voto, 1);
+  const regla = await yo('regla', { texto: 'Más bolero' }); await yo('pedir', { pedido: 'otra' }); l = await lista(); const p3 = preguntas.at(-1).input;
+  assert.ok(p3.includes('Más bolero') && p3.includes('Le gustó que pusieras, busca ese estilo: Canción Buena') && !/\d+\. Tc/.test(p3), 'aprende de los votos');
+  await yo('olvidar', { id: regla.id }); assert.equal((await yo('datos')).reglas.length, 1);
+  assert.ok(preguntas[1].input.includes('Nada de Morat') && preguntas[1].input.includes('Pedido: rumba') && !JSON.stringify(preguntas).includes('UC1'));
+  canal = 'UC2'; [e, c] = await entrar(); assert.equal((await f(`volver?code=x&state=${e}`, { headers: { cookie: c } })).status, 403, 'otra cuenta no puede quedarse con el DJ');
+  s.kill(); await pg.stop(); // la base simulada solo atiende una conexión a la vez
+  assert.deepEqual((await db.query('select video_id,canal,orden from dj.gustos order by orden')).rows, [{ video_id: 'a', canal: 'Joe Arroyo', orden: 0 }, { video_id: 'c', canal: 'MarcAnthony', orden: 1 }]);
+  await db.exec('set role dj_app'); await assert.rejects(db.query('select * from compras.secreta')); await db.exec('reset role');
+  console.log('Todo bien');
+} catch (x) { console.error(x, salida); process.exitCode = 1; } finally { s.kill(); process.exit(); }

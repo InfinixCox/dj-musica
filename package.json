@@ -1,0 +1,1 @@
+{"name":"dj-musica","private":true,"type":"module","license":"MIT","scripts":{"prueba":"node pruebas/servidor.mjs"},"devDependencies":{"@electric-sql/pglite":"^0.3.0","@electric-sql/pglite-socket":"^0.0.6"}}

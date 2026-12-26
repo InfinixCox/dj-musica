@@ -1,0 +1,52 @@
+# Mi DJ
+
+Un DJ con inteligencia artificial y algo de humor. Le dices el plan ("salsa vieja para bailar en la casa"), arma la lista con tus gustos y la deja lista en tu YouTube Music.
+
+![El DJ en un celular](vista-previa.png)
+
+## Qué hace
+
+- Lee tus canciones con "me gusta" de YouTube y escoge entre ellas. Puede proponer hasta 5 nuevas por lista.
+- Crea la lista, privada, en tu cuenta. La oyes en la app de YouTube Music, así que suena en segundo plano como siempre.
+- Aprende: con un pulgar arriba busca más de ese estilo, con uno abajo saca la canción y no la vuelve a poner. También le puedes anotar reglas.
+- Guarda todas las listas que te ha hecho.
+
+Pendiente: enlaces para que tus invitados sugieran canciones y un modo en vivo para reuniones.
+
+## Cómo está hecho
+
+| Carpeta | Qué hay |
+| --- | --- |
+| `docs/` | La página. HTML, CSS y JavaScript sin dependencias, publicada con GitHub Pages. |
+| `servidor/` | Una función de Supabase (Deno) que habla con YouTube y con Gemini. |
+| `base-de-datos/` | Las tablas, en un esquema que no está expuesto a internet. |
+| `pruebas/` | Prueba completa del servidor con un Google y una IA simulados. |
+
+## Haz tu propio DJ
+
+Cada copia es de una sola persona: la primera cuenta de YouTube que entra queda como dueña. Necesitas cuentas gratis de GitHub, [Supabase](https://supabase.com) y Google.
+
+1. Haz un fork de este repositorio. En **Settings > Pages**, elige la rama `main` y la carpeta `/docs`.
+2. Crea un proyecto en Supabase y ejecuta en **SQL Editor**, en orden, los archivos de `base-de-datos/`.
+3. Publica la función con el nombre `dj` y sin verificación de JWT, porque ella misma revisa quién entra. Copia `servidor/` a `supabase/functions/dj/` y ejecuta `supabase functions deploy dj --no-verify-jwt`.
+4. En [Google Cloud](https://console.cloud.google.com), crea un proyecto, activa **YouTube Data API v3** y crea un cliente de OAuth de tipo aplicación web. Su URI de redireccionamiento es `https://TU-PROYECTO.supabase.co/functions/v1/dj/volver`. Agrega tu correo como usuario de prueba.
+5. Crea una clave de Gemini en [Google AI Studio](https://aistudio.google.com/apikey).
+6. En los secretos de las funciones de Supabase guarda `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GEMINI_API_KEY` y `DJ_PAGINA` (la dirección de tu página, con la barra final).
+7. Pon la dirección de tu servidor en `docs/config.js` y en la línea `Content-Security-Policy` de `docs/index.html`.
+
+## Límites
+
+- Mientras la app de Google esté en modo de prueba, el permiso de YouTube vence cada 7 días y hay que volver a entrar.
+- YouTube da 10.000 unidades al día y agregar cada canción cuesta 50. Alcanza para unas 7 listas diarias de 25 canciones.
+- YouTube no entrega el historial de lo que escuchas, así que el DJ se guía por tus "me gusta" y tus correcciones.
+- En el nivel gratis de Gemini, Google puede usar lo que se le envía para mejorar sus productos. El DJ solo le manda canciones, reglas y pedidos, nunca nombres ni datos de la cuenta.
+
+## Seguridad
+
+- Las claves viven en los secretos de Supabase. La página no tiene ninguna.
+- El servidor trabaja con un rol que solo ve el esquema `dj`, y de cada sesión guarda solo una huella (SHA-256).
+- La página solo ejecuta su propio código y solo se conecta a tu Supabase y a las fuentes de Google (Content Security Policy).
+
+## Probar el servidor
+
+Con Node y [Deno](https://deno.com) instalados: `npm install && npm run prueba`.
