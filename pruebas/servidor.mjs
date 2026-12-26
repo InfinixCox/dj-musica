@@ -1,14 +1,14 @@
 // Prueba el servidor con una base de datos y un Google simulados. No toca ninguna cuenta real.
 import { PGlite } from '@electric-sql/pglite'; import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { spawn } from 'child_process'; import http from 'http'; import fs from 'fs'; import assert from 'assert';
-const db = new PGlite(); await db.exec('create schema compras; create table compras.secreta(x int);' + fs.readFileSync('base-de-datos/1-esquema.sql', 'utf8') + fs.readFileSync('base-de-datos/2-listas.sql', 'utf8') + fs.readFileSync('base-de-datos/3-ia.sql', 'utf8') + fs.readFileSync('base-de-datos/4-pagina.sql', 'utf8') + "insert into dj.reglas (texto) values ('Nada de Morat');");
+const db = new PGlite(); await db.exec('create schema compras; create table compras.secreta(x int);' + fs.readFileSync('base-de-datos/1-esquema.sql', 'utf8') + fs.readFileSync('base-de-datos/2-listas.sql', 'utf8') + fs.readFileSync('base-de-datos/3-ia.sql', 'utf8') + fs.readFileSync('base-de-datos/4-pagina.sql', 'utf8') + fs.readFileSync('base-de-datos/5-invitados.sql', 'utf8') + "insert into dj.reglas (texto) values ('Nada de Morat');");
 await db.exec(`insert into dj.listas (nombre) values ('Prueba'); insert into dj.lista_canciones (lista_id, posicion, video_id, titulo, canal) values (1,1,'a','A','X'),(1,2,'borrado','B','X'),(1,3,'corte','C','X'),(1,4,'d','D','X')`);
 const pg = new PGLiteSocketServer({ db, port: 5499, host: '127.0.0.1', maxConnections: 5 }); await pg.start();
 let agregadas = [], creadas = 0, corte = 5, preguntas = [], borradas = [], canal = 'UC1', alcance = 'https://www.googleapis.com/auth/youtube';
 http.createServer((q, r) => {
   const u = new URL(q.url, 'http://x'), j = (o, s = 200) => { r.writeHead(s, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
   if (u.pathname === '/token') { let b = ''; q.on('data', d => b += d).on('end', () => { const p = new URLSearchParams(b); if (p.get('code') === 'malo') return j({ error: 'invalid_grant' }, 400); assert.equal(p.get('client_secret'), 'sec'); j({ access_token: 'acc', refresh_token: 'ref', scope: alcance }); }); return; }
-  if (u.pathname === '/ia') { let b = ''; q.on('data', d => b += d).on('end', () => { b = JSON.parse(b); preguntas.push(b); if (preguntas.length === 1) return j({ error: { message: 'lleno' } }, 429);
+  if (u.pathname === '/ia') { let b = ''; q.on('data', d => b += d).on('end', () => { b = JSON.parse(b); preguntas.push(b); const m = b.input.match(/El invitado sugiere: "(.*)"/); if (m) { const n = +(b.input.match(/(\d+)\. Ta \|/)?.[1] ?? 1); return j({ steps: [{ type: 'model_output', content: [{ type: 'text', text: JSON.stringify({ buena: { titulo: 'Canción Buena', artista: 'Alguien', decision: 'si', otra: 0, razon: 'Va' }, larga: { titulo: 'Larga', artista: 'Alguien', decision: 'si', otra: 0, razon: 'Va' }, floja: { titulo: 'Floja', artista: 'Alguien', decision: 'otra', otra: n, razon: 'Mejor esta' } }[m[1]] ?? { titulo: 'X', artista: 'Y', decision: 'no', otra: 0, razon: 'No va' }) }] }] }); } if (preguntas.length === 1) return j({ error: { message: 'lleno' } }, 429);
     j({ status: 'completed', steps: [{ type: 'thought' }, { type: 'model_output', content: [{ type: 'text', text: JSON.stringify({ nombre: 'Rumba', comentario: 'Ja', canciones: [{ n: 2, titulo: '', artista: '' }, { n: 2, titulo: '', artista: '' }, { n: 99, titulo: '', artista: '' }, { n: 0, titulo: 'Canción Buena', artista: 'Alguien' }, { n: 0, titulo: 'Inventada', artista: 'Nadie' }] }) }] }] }); }); return; }
   assert.equal(q.headers.authorization, 'Bearer acc');
   if (u.pathname === '/yt/channels') return j({ items: [{ id: canal, snippet: { title: 'Prueba' } }] });
@@ -20,6 +20,8 @@ http.createServer((q, r) => {
     if (id === 'borrado') return j({ error: { errors: [{ reason: 'videoNotFound' }] } }, 404);
     if (id === 'corte' && corte-- > 0) { return j({ error: { errors: [{ reason: 'SERVICE_UNAVAILABLE' }] } }, 409); }
     agregadas.push(id); j({ id: 'x' }); }); return; }
+  if (u.searchParams.get('part') === 'contentDetails') return j({ items: [{ contentDetails: { duration: u.searchParams.get('id') === 'larga1' ? 'PT2H3M' : 'PT4M1S' } }] });
+  if (u.pathname === '/yt/search' && /Larga|Floja/.test(u.searchParams.get('q'))) { const t = /Larga/.test(u.searchParams.get('q')) ? 'Larga' : 'Floja'; return j({ items: [{ id: { videoId: t.toLowerCase() + '1' }, snippet: { title: 'Alguien ' + t, channelTitle: 'Alguien' } }] }); }
   if (u.pathname === '/yt/search') return j({ items: [{ id: { videoId: 'nueva1' }, snippet: { title: 'ALGUIEN - Cancion buena (Video)', channelTitle: 'Alguien Oficial' } }] });
   const v = (id, c, ch) => ({ id, snippet: { title: 'T' + id, categoryId: c, channelTitle: ch } });
   j(u.searchParams.get('pageToken') ? { items: [v('c', '10', 'MarcAnthonyVEVO')] } : { items: [v('a', '10', 'Joe Arroyo - Topic'), v('b', '20', 'Juegos')], nextPageToken: 'p2' });
@@ -48,13 +50,34 @@ try {
   const lista = async () => { for (;;) { const l = (await yo('datos')).listas[0]; if (l.estado !== 'armando') return l; await new Promise(r => setTimeout(r, 200)); } };
   agregadas = []; assert.deepEqual(await yo('pedir', { pedido: 'rumba' }), { id: 2 }); let l = await lista(); assert.equal(l.estado, 'lista', l.error); assert.equal(l.nombre, 'Rumba');
   assert.deepEqual(agregadas, ['c', 'nueva1'], 'sin repetidas, sin números falsos y sin canciones inventadas'); assert.notEqual(preguntas[0].model, preguntas[1].model);
-  for (const x of ['datos', 'pedir', 'reintentar', 'voto', 'regla', 'olvidar', 'salir', 'listas', 'gustos']) assert.equal((await f(x, x === 'datos' ? {} : { method: 'POST', body: '{}' })).status, 401, x);
+  for (const x of ['datos', 'pedir', 'reintentar', 'voto', 'regla', 'olvidar', 'salir', 'listas', 'gustos', 'enlace', 'va', 'decidir', 'fiesta', 'unirme', 'sugerir']) assert.equal((await f(x, x === 'datos' ? {} : { method: 'POST', body: '{"nombre":"x"}' })).status, 401, x);
   await yo('voto', { lista: 2, video: 'c', voto: -1 }); assert.deepEqual(borradas, ['item-c']); assert.deepEqual((await lista()).canciones.map(c => c.v), ['nueva1']);
   await yo('voto', { lista: 2, video: 'nueva1', voto: 1 }); assert.equal((await lista()).canciones[0].voto, 1);
   const regla = await yo('regla', { texto: 'Más bolero' }); await yo('pedir', { pedido: 'otra' }); l = await lista(); const p3 = preguntas.at(-1).input;
   assert.ok(p3.includes('Más bolero') && p3.includes('Le gustó que pusieras, busca ese estilo: Canción Buena') && !/\d+\. Tc/.test(p3), 'aprende de los votos');
   await yo('olvidar', { id: regla.id }); assert.equal((await yo('datos')).reglas.length, 1);
   assert.ok(preguntas[1].input.includes('Nada de Morat') && preguntas[1].input.includes('Pedido: rumba') && !JSON.stringify(preguntas).includes('UC1'));
+  // Invitados
+  const g = (x, o, ll) => f(x, { method: 'POST', body: JSON.stringify(o), headers: ll ? { authorization: 'Invitado ' + ll } : {} }), gj = async (...a) => (await g(...a)).json();
+  const { codigo } = await yo('enlace', { lista: 1 }); assert.equal(codigo.length, 32); assert.equal((await yo('enlace', { lista: 1 })).codigo, codigo);
+  const ana = (await gj('unirme', { codigo, nombre: ' Ana  <b> ' })).llave, beto = (await gj('unirme', { codigo, nombre: 'Beto' })).llave;
+  let v = await gj('fiesta', { codigo }); assert.deepEqual([v.siguen.length, v.sonaron.length, v.mias], [3, 0, undefined]); assert.ok(!/PL1|pedido|regla/i.test(JSON.stringify(v)), 'no ve la lista de YouTube ni el pedido');
+  await yo('va', { lista: 1, posicion: 3 }); v = await gj('fiesta', {}, ana); assert.deepEqual([v.yo, v.sonaron.map(c => c.v), v.suena.v, v.siguen.map(c => c.v), v.quedan], ['Ana <b>', ['a'], 'corte', ['d'], 5]);
+  const sug = async (t, ll) => { const r = await g('sugerir', { texto: t }, ll); if (r.status !== 200) return r.status; for (;;) { const x = (await gj('fiesta', {}, ll)).mias[0]; if (x.d !== 'pensando') return x; await new Promise(r => setTimeout(r, 100)); } };
+  agregadas = []; borradas = [];
+  let x = await sug('buena', ana); assert.equal(x.d, 'si', x.razon); assert.deepEqual(agregadas, ['nueva1']);
+  x = await sug('buena', beto); assert.ok(x.d === 'no' && /ya está/.test(x.razon)); x = await sug('larga', beto); assert.equal(x.d, 'no', 'nada de videos de horas');
+  await yo('voto', { lista: 1, video: 'a', voto: -1 }); await yo('voto', { lista: 1, video: 'a', voto: 0 }); // queda libre en la música, pero vetada en esta lista
+  x = await sug('floja', ana); assert.ok(['otra', 'no'].includes(x.d));
+  assert.deepEqual((await gj('fiesta', {}, beto)).mias.map(s => s.texto), ['larga', 'buena'], 'cada uno ve solo lo suyo');
+  let sg = (await yo('datos')).listas.find(l => l.id == 1).sugerencias; assert.equal(sg.length, 4); assert.equal(sg.at(-1).quien, 'Ana <b>');
+  await yo('decidir', { id: sg.at(-1).id, poner: false }); assert.ok(borradas.includes('item-nueva1')); await yo('decidir', { id: sg.at(-1).id, poner: true });
+  assert.ok((await yo('datos')).listas.find(l => l.id == 1).canciones.some(c => c.v === 'nueva1' && c.por === 'Ana <b>'));
+  await yo('decidir', { id: sg[0].id, poner: true }); assert.ok(agregadas.includes('floja1'), 'el dueño puede poner la que el DJ no quiso');
+  await sug('mala', ana); assert.ok(preguntas.at(-1).input.includes('El dueño te corrigió: sí puso Floja') && !JSON.stringify(preguntas).includes('Ana'), 'aprende y no manda nombres'); await sug('mala', ana); await sug('mala', ana); assert.equal(await sug('mala', ana), 429, 'cinco al día');
+  for (const q of ['datos', 'pedir', 'voto', 'regla', 'decidir', 'enlace', 'salir']) for (const h of ['Invitado ', 'Bearer ']) assert.equal((await f(q, { method: q === 'datos' ? 'GET' : 'POST', headers: { authorization: h + beto }, ...(q !== 'datos' && { body: '{}' }) })).status, 401, 'un invitado no puede ' + q);
+  await yo('enlace', { lista: 1, anular: true }); assert.equal((await g('fiesta', {}, beto)).status, 401); assert.equal((await g('fiesta', { codigo })).status, 401); assert.equal(await sug('buena', beto), 401); assert.equal((await g('unirme', { codigo, nombre: 'Z' })).status, 401);
+  assert.notEqual((await yo('enlace', { lista: 1 })).codigo, codigo); assert.equal((await g('fiesta', {}, beto)).status, 401, 'un enlace nuevo no revive a los de antes');
   await yo('salir', {}); assert.equal((await f('datos', { headers: { authorization: 'Bearer ' + llave } })).status, 401, 'al salir la llave deja de servir');
   canal = 'UC2'; [e, c] = await entrar(); assert.equal((await f(`volver?code=x&state=${e}`, { headers: { cookie: c } })).status, 403, 'otra cuenta no puede quedarse con el DJ');
   s.kill(); await pg.stop(); // la base simulada solo atiende una conexión a la vez

@@ -70,3 +70,6 @@ button[disabled]{opacity:.55;cursor:default}
 .entrar{align-content:center}
 @keyframes late{from{transform:scaleY(.35)}}
 @media(prefers-reduced-motion:reduce){.trabajando .barrita{animation:none}}
+.aqui{padding:0;min-height:0;border-radius:4px;background:none!important;line-height:0}.aqui[aria-pressed=true]{outline:3px solid var(--fucsia);outline-offset:2px;background:none!important}
+.suena-ya b{color:var(--fucsia)}.sello.espera{background:var(--raya);color:inherit}
+details .dos{margin-top:8px}

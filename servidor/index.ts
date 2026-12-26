@@ -1,8 +1,9 @@
 // Servidor del DJ: conecta la cuenta de YouTube del dueño, lee sus "me gusta" y crea las listas que arma la IA.
 // Rutas: GET /dj/estado, GET /dj/entrar, GET /dj/volver, POST /dj/gustos, POST /dj/listas
-//   y para la página: GET /dj/datos, POST /dj/pedir, reintentar, voto, regla, olvidar, salir
+//   y para la página: GET /dj/datos, POST /dj/pedir, reintentar, voto, regla, olvidar, salir, enlace, va, decidir
+//   y para los invitados, que solo tienen el enlace de una lista: POST /dj/fiesta, unirme, sugerir
 import postgres from "npm:postgres@3.4.7";
-import { elegir, hayIA } from "./ia.ts";
+import { elegir, hayIA, juzgar } from "./ia.ts";
 
 const env = (n: string) => Deno.env.get(n) ?? "";
 const ID = env("GOOGLE_CLIENT_ID"), SECRETO = env("GOOGLE_CLIENT_SECRET");
@@ -78,10 +79,8 @@ async function buscar(titulo: string, artista: string, acceso: string) {
   return j.items?.find((v: any) => { const d = plano(v.snippet.title.replace(/[([]/g, " ")) + " " + plano(v.snippet.channelTitle); return t && d.includes(t) && a.some((x) => d.includes(x)); })?.id.videoId as string | undefined;
 }
 
-// La IA lee el pedido, las reglas y la música del dueño, y deja escrita la lista en la base.
-// deno-lint-ignore no-explicit-any
-async function armarConIA(l: any, acceso: string) {
-  if (!hayIA) throw new Fallo(503, "Falta la clave de la IA en el servidor.");
+// Lo que el DJ sabe del dueño: reglas, pulgares y su música sin repetidas ni vetadas.
+async function suMusica(acceso: string) {
   const [{ viejos }] = await enDj((q) => q`select coalesce(min(revisado_en) < now() - interval '7 days', true) as viejos from dj.gustos`);
   if (viejos) await leerGustos(acceso); // así siempre están al día y nunca pasan de 30 días guardados
   const [reglas, votos, todas] = await enDj(async (q) => [await q`select texto from dj.reglas order by id`,
@@ -95,6 +94,80 @@ async function armarConIA(l: any, acceso: string) {
   // deno-lint-ignore no-explicit-any
   const vistas = new Set<string>(vetadas.flatMap((v: any) => [v.video_id, plano(v.titulo) + "|" + plano(v.canal)])), musica: { video_id: string; titulo: string; canal: string }[] = [];
   for (const m of todas) { const k = plano(m.titulo) + "|" + plano(m.canal); if (!vistas.has(k) && !vistas.has(m.video_id)) { vistas.add(k).add(m.video_id); musica.push(m); } }
+  return { aprendido, musica, vistas };
+}
+
+const quitarDeYT = async (playlist: string, video: string, acceso: string) => {
+  const j = await yt(`playlistItems?part=id&playlistId=${playlist}&videoId=${video}`, acceso);
+  for (const i of j.items ?? []) await yt(`playlistItems?id=${encodeURIComponent(i.id)}`, acceso, undefined, 1, "DELETE");
+};
+const ponerEnYT = (playlist: string, video: string, acceso: string) =>
+  yt("playlistItems?part=snippet", acceso, { snippet: { playlistId: playlist, resourceId: { kind: "youtube#video", videoId: video } } });
+
+// Agrega al final de una lista ya creada la canción que sugirió un invitado. Devuelve qué pasó.
+// deno-lint-ignore no-explicit-any
+async function sumar(l: any, c: { video_id: string; titulo: string; canal: string }, invitado: number, acceso: string, forzar = false) {
+  const [ya] = await enDj((q) => q`select estado from dj.lista_canciones where lista_id = ${l.id} and video_id = ${c.video_id}`);
+  if (ya?.estado === "agregada") return "repetida";
+  if (ya && !forzar) return "quitada";
+  if (!await ponerEnYT(l.playlist_id, c.video_id, acceso)) return "no_disponible";
+  await enDj(async (q) => {
+    await q`delete from dj.lista_canciones where lista_id = ${l.id} and video_id = ${c.video_id}`;
+    await q`insert into dj.lista_canciones (lista_id, posicion, video_id, titulo, canal, estado, nueva, invitado_id)
+      select ${l.id}, coalesce(max(posicion), 0) + 1, ${c.video_id}, ${c.titulo}, ${c.canal}, 'agregada', true, ${invitado} from dj.lista_canciones where lista_id = ${l.id}`;
+  });
+  return "agregada";
+}
+
+// Encuentra el video de una canción: primero en la música del dueño, que no gasta búsquedas, y luego en YouTube.
+async function ubicar(titulo: string, artista: string, musica: { video_id: string; titulo: string; canal: string }[], acceso: string) {
+  const t = plano(titulo), a = plano(artista).split(" ").filter((x) => x.length > 2);
+  const mia = musica.find((m) => plano(m.titulo) === t && a.some((x) => plano(m.canal).includes(x)));
+  if (mia) return mia.video_id;
+  const video = await buscar(titulo, artista, acceso);
+  if (!video) return;
+  const d = (await yt(`videos?part=contentDetails&id=${video}`, acceso)).items?.[0]?.contentDetails?.duration ?? "";
+  const [, h, m] = d.match(/^PT(?:(\d+)H)?(?:(\d+)M)?/) ?? [];
+  return h || Number(m ?? 0) >= 12 ? undefined : video; // nada de mezclas de horas
+}
+
+// El DJ decide si una sugerencia va con la lista.
+async function decidirSugerencia(id: number) {
+  try {
+    const [s] = await enDj((q) => q`select s.*, l.nombre, l.playlist_id from dj.sugerencias s join dj.listas l on l.id = s.lista_id where s.id = ${id}`);
+    const l = { id: s.lista_id, playlist_id: s.playlist_id }, acceso = await accesoDelDueno(), { aprendido, musica } = await suMusica(acceso);
+    const [canciones, cambios] = await enDj(async (q) => [await q`select video_id, titulo, canal from dj.lista_canciones where lista_id = ${l.id} and estado = 'agregada' order by posicion`,
+      await q`select titulo, canal, decision from dj.sugerencias where cambiada order by id desc limit 20`]);
+    // deno-lint-ignore no-explicit-any
+    const antes = cambios.map((c: any) => `El dueño te corrigió: ${c.decision === "si" ? "sí puso" : "sacó"} ${c.titulo} (${c.canal})`);
+    // deno-lint-ignore no-explicit-any
+    const libres = musica.filter((m) => !canciones.some((c: any) => c.video_id === m.video_id)).slice(0, 250);
+    const j = await juzgar(s.texto, { nombre: s.nombre, canciones }, [...aprendido, ...antes], libres);
+    const c = { titulo: j.titulo.slice(0, 120), canal: j.artista.slice(0, 120) };
+    let decision = j.decision, razon = j.razon.slice(0, 200), video: string | null = null, otra: string | null = null;
+    if (decision === "si") {
+      video = await ubicar(c.titulo, c.canal, musica, acceso) ?? null;
+      const que = video ? await sumar(l, { video_id: video, ...c }, s.invitado_id, acceso) : "no_disponible";
+      if (que !== "agregada") {
+        decision = "no";
+        razon = ({ repetida: "Esa ya está en la lista. Buen gusto, pero llegaste tarde.", quitada: "Esa ya la sacaron de esta lista. No insistamos." } as Record<string, string>)[que] ?? "Me gusta la idea, pero no la encontré en YouTube. Prueba escribiendo también el artista.";
+      }
+    } else if (decision === "otra") {
+      const o = libres[j.otra - 1];
+      if (o && await sumar(l, o, s.invitado_id, acceso) === "agregada") otra = o.video_id; else decision = "no";
+    }
+    await enDj((q) => q`update dj.sugerencias set decision = ${decision}, razon = ${razon}, titulo = ${c.titulo}, canal = ${c.canal}, video_id = ${video}, otra_video = ${otra} where id = ${id}`);
+  } catch (e) {
+    await enDj((q) => q`update dj.sugerencias set decision = 'fallo', razon = 'Se me cruzaron los cables. Inténtalo otra vez, esta no te la cuento.' where id = ${id}`);
+    throw e;
+  }
+}
+
+// La IA lee el pedido, las reglas y la música del dueño, y deja escrita la lista en la base.
+// deno-lint-ignore no-explicit-any
+async function armarConIA(l: any, acceso: string) {
+  if (!hayIA) throw new Fallo(503, "Falta la clave de la IA en el servidor.");
+  const { aprendido, musica, vistas } = await suMusica(acceso);
   const e = await elegir(l.pedido, aprendido, musica).catch(() => { throw new Fallo(502, "La IA no respondió bien. Intenta en un momento."); });
   const filas: { lista_id: number; posicion: number; video_id: string; titulo: string; canal: string; nueva: boolean }[] = [], ya = new Set<string>();
   let nuevas = 0;
@@ -132,7 +205,7 @@ async function crearLista(l: any) {
     }
     const faltan = await enDj((q) => q`select posicion, video_id from dj.lista_canciones where lista_id = ${l.id} and estado = 'pendiente' order by posicion`);
     for (const c of faltan) {
-      const ok = await yt("playlistItems?part=snippet", acceso, { snippet: { playlistId: lista, resourceId: { kind: "youtube#video", videoId: c.video_id } } });
+      const ok = await ponerEnYT(lista, c.video_id, acceso);
       await enDj((q) => q`update dj.lista_canciones set estado = ${ok ? "agregada" : "no_disponible"} where lista_id = ${l.id} and posicion = ${c.posicion}`);
     }
     await enDj((q) => q`update dj.listas set terminada_en = now() where id = ${l.id}`);
@@ -159,6 +232,17 @@ async function exigirSesion(req: Request) {
   const [s] = await enDj((q) => q`select 1 from dj.sesiones where llave_hash = ${h} and vence_en > now()`);
   if (!llave || !s) throw new Fallo(401, "Tienes que entrar con tu cuenta.");
 }
+
+// Un invitado vale mientras exista el enlace con el que entró.
+// deno-lint-ignore no-explicit-any
+async function exigirInvitado(req: Request): Promise<any> {
+  const h = await hash(req.headers.get("authorization")?.replace(/^Invitado /, "") ?? "");
+  const [i] = await enDj((q) => q`select i.id, i.lista_id, i.nombre from dj.invitados i join dj.enlaces e using (lista_id, codigo) where i.llave_hash = ${h}`);
+  if (!i) throw new Fallo(401, "Este enlace ya no sirve. Pide uno nuevo.");
+  return i;
+}
+const HOY = "date_trunc('day', now() at time zone 'America/Bogota') at time zone 'America/Bogota'";
+const POR_DIA = 5;
 
 const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
   async "GET estado"() {
@@ -200,10 +284,13 @@ const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
   async "GET datos"(req) {
     await exigirSesion(req);
     return Response.json(await enDj(async (q) => ({
-      listas: await q`select l.id, l.nombre, l.comentario, l.pedido, l.playlist_id, l.creada_en, l.error,
+      listas: await q`select l.id, l.nombre, l.comentario, l.pedido, l.playlist_id, l.creada_en, l.error, l.va, (select codigo from dj.enlaces e where e.lista_id = l.id) as codigo,
           case when terminada_en is not null then 'lista' when tomada_en > now() - interval '4 minutes' then 'armando' else 'fallo' end as estado,
-          coalesce((select json_agg(json_build_object('v', c.video_id, 't', c.titulo, 'a', c.canal, 'nueva', c.nueva, 'e', c.estado, 'voto', coalesce(v.voto, 0)) order by c.posicion)
-            from dj.lista_canciones c left join dj.votos v using (video_id) where c.lista_id = l.id and c.estado in ('pendiente', 'agregada')), '[]') as canciones
+          coalesce((select json_agg(json_build_object('v', c.video_id, 't', c.titulo, 'a', c.canal, 'nueva', c.nueva, 'e', c.estado, 'voto', coalesce(v.voto, 0), 'p', c.posicion, 'por', i.nombre) order by c.posicion)
+            from dj.lista_canciones c left join dj.votos v using (video_id) left join dj.invitados i on i.id = c.invitado_id where c.lista_id = l.id and c.estado in ('pendiente', 'agregada')), '[]') as canciones,
+          coalesce((select json_agg(json_build_object('id', s.id, 'quien', i.nombre, 'texto', s.texto, 't', s.titulo, 'a', s.canal, 'd', case when s.decision = 'pensando' and s.creada_en < now() - interval '4 minutes' then 'fallo' else s.decision end, 'razon', s.razon, 'cambiada', s.cambiada,
+              'otra', (select c.titulo || ', de ' || c.canal from dj.lista_canciones c where c.lista_id = s.lista_id and c.video_id = s.otra_video)) order by s.id desc)
+            from dj.sugerencias s join dj.invitados i on i.id = s.invitado_id where s.lista_id = l.id), '[]') as sugerencias
         from dj.listas l order by l.id desc limit 30`,
       reglas: await q`select id, texto from dj.reglas order by id`,
       artistas: await q`select canal as a, count(*)::int as n from dj.gustos group by canal having count(*) > 2 order by n desc, a limit 24`,
@@ -231,9 +318,7 @@ const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
     const [c] = await enDj((q) => q`select c.*, l.playlist_id from dj.lista_canciones c join dj.listas l on l.id = c.lista_id where lista_id = ${Number(lista) || 0} and video_id = ${String(video)}`);
     if (!c || ![1, 0, -1].includes(voto)) throw new Fallo(400, "Esa canción no está en la lista.");
     if (voto === -1 && c.estado === "agregada") {
-      const acceso = await accesoDelDueno();
-      const j = await yt(`playlistItems?part=id&playlistId=${c.playlist_id}&videoId=${c.video_id}`, acceso);
-      for (const i of j.items ?? []) await yt(`playlistItems?id=${encodeURIComponent(i.id)}`, acceso, undefined, 1, "DELETE");
+      await quitarDeYT(c.playlist_id, c.video_id, await accesoDelDueno());
     }
     await enDj(async (q) => {
       if (voto) await q`insert into dj.votos (video_id, titulo, canal, voto) values (${c.video_id}, ${c.titulo}, ${c.canal}, ${voto}) on conflict (video_id) do update set voto = excluded.voto, votado_en = now()`;
@@ -254,6 +339,91 @@ const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
     await exigirSesion(req);
     await enDj(async (q) => q`delete from dj.reglas where id = ${Number((await cuerpoDe(req)).id) || 0}`);
     return Response.json({ bien: true });
+  },
+  // Crea el enlace de invitados de una lista, o lo anula. Al anularlo salen todos los que entraron con él.
+  async "POST enlace"(req) {
+    await exigirSesion(req);
+    const { lista, anular } = await cuerpoDe(req), id = Number(lista) || 0;
+    if (anular) { await enDj((q) => q`delete from dj.enlaces where lista_id = ${id}`); return Response.json({ bien: true }); }
+    const [e] = await enDj((q) => q`insert into dj.enlaces (lista_id, codigo) select id, ${azar().slice(0, 32)} from dj.listas where id = ${id} and terminada_en is not null
+      on conflict (lista_id) do update set codigo = enlaces.codigo returning codigo`);
+    if (!e) throw new Fallo(400, "Esa lista todavía no está lista.");
+    return Response.json(e);
+  },
+  // Marca la canción que va sonando, para que los invitados vean lo que ya pasó.
+  async "POST va"(req) {
+    await exigirSesion(req);
+    const { lista, posicion } = await cuerpoDe(req);
+    await enDj((q) => q`update dj.listas set va = ${Math.max(0, Math.trunc(Number(posicion)) || 0)} where id = ${Number(lista) || 0}`);
+    return Response.json({ bien: true });
+  },
+  // El dueño cambia lo que decidió el DJ sobre una sugerencia. El DJ lo recuerda para las próximas.
+  async "POST decidir"(req) {
+    await exigirSesion(req);
+    const { id, poner } = await cuerpoDe(req);
+    const [s] = await enDj((q) => q`select s.*, l.playlist_id from dj.sugerencias s join dj.listas l on l.id = s.lista_id where s.id = ${Number(id) || 0} and decision in ('si', 'no', 'otra')`);
+    if (!s || typeof poner !== "boolean") throw new Fallo(400, "Esa sugerencia ya no está.");
+    const l = { id: s.lista_id, playlist_id: s.playlist_id }, acceso = await accesoDelDueno();
+    const sacar = async (video: string | null) => {
+      if (!video) return;
+      await quitarDeYT(l.playlist_id, video, acceso);
+      await enDj((q) => q`update dj.lista_canciones set estado = 'quitada' where lista_id = ${l.id} and video_id = ${video}`);
+    };
+    let video = s.video_id;
+    if (poner) {
+      video ??= s.titulo ? await ubicar(s.titulo, s.canal, (await suMusica(acceso)).musica, acceso) : undefined;
+      const que = video ? await sumar(l, { video_id: video, titulo: s.titulo, canal: s.canal }, s.invitado_id, acceso, true) : "no_disponible";
+      if (que === "no_disponible") throw new Fallo(400, "No encontré esa canción en YouTube.");
+      if (s.otra_video !== video) await sacar(s.otra_video);
+    } else await sacar(s.video_id);
+    await enDj((q) => q`update dj.sugerencias set decision = ${poner ? "si" : "no"}, cambiada = true, video_id = ${video ?? null}, otra_video = null,
+      razon = ${poner ? "La puso el dueño de la fiesta. Yo solo trabajo aquí." : "La sacó el dueño de la fiesta. Reclamos, con él."} where id = ${s.id}`);
+    return Response.json({ bien: true });
+  },
+  // Lo que ve un invitado: el nombre de la lista, lo que ya sonó, las 3 que siguen y sus propias sugerencias. Nada más.
+  async "POST fiesta"(req) {
+    const conLlave = req.headers.get("authorization")?.startsWith("Invitado "), yo = conLlave ? await exigirInvitado(req) : null;
+    const codigo = String((await cuerpoDe(req)).codigo ?? "");
+    const [l] = await enDj((q) => q`select l.id, l.nombre, l.comentario, l.va from dj.listas l join dj.enlaces e on e.lista_id = l.id where ${yo ? q`l.id = ${yo.lista_id}` : q`e.codigo = ${codigo}`}`);
+    if (!l) throw new Fallo(401, "Este enlace ya no sirve. Pide uno nuevo.");
+    return Response.json(await enDj(async (q) => {
+      const cs = await q`select posicion as p, video_id as v, titulo as t, canal as a from dj.lista_canciones where lista_id = ${l.id} and estado = 'agregada' order by posicion`;
+      const base = {
+        nombre: l.nombre, comentario: l.comentario, yo: yo?.nombre ?? null,
+        // deno-lint-ignore no-explicit-any
+        sonaron: cs.filter((c: any) => c.p < l.va), suena: cs.find((c: any) => c.p === l.va) ?? null, siguen: cs.filter((c: any) => c.p > l.va).slice(0, 3),
+      };
+      if (!yo) return base;
+      const mias = await q`select s.id, s.texto, s.titulo as t, s.canal as a, s.razon, case when s.decision = 'pensando' and s.creada_en < now() - interval '4 minutes' then 'fallo' else s.decision end as d,
+          (select c.titulo || ', de ' || c.canal from dj.lista_canciones c where c.lista_id = s.lista_id and c.video_id = s.otra_video) as otra, s.creada_en >= ${q.unsafe(HOY)} as hoy
+        from dj.sugerencias s where s.invitado_id = ${yo.id} order by s.id desc limit 30`;
+      // deno-lint-ignore no-explicit-any
+      return { ...base, mias, quedan: Math.max(0, POR_DIA - mias.filter((s: any) => s.hoy && s.d !== "fallo").length) };
+    }));
+  },
+  async "POST unirme"(req) {
+    const c = await cuerpoDe(req), nombre = String(c.nombre ?? "").replace(/\s+/g, " ").trim().slice(0, 30), llave = azar(), h = await hash(llave);
+    if (!nombre) throw new Fallo(400, "Escribe tu nombre.");
+    const [i] = await enDj((q) => q`insert into dj.invitados (lista_id, codigo, nombre, llave_hash) select lista_id, codigo, ${nombre}, ${h} from dj.enlaces e
+      where codigo = ${String(c.codigo ?? "")} and (select count(*) from dj.invitados i where i.lista_id = e.lista_id) < 80 returning id`);
+    if (!i) throw new Fallo(401, "Este enlace ya no sirve o ya entró demasiada gente.");
+    return Response.json({ llave });
+  },
+  async "POST sugerir"(req) {
+    const yo = await exigirInvitado(req), texto = String((await cuerpoDe(req)).texto ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    if (texto.length < 2) throw new Fallo(400, "Escribe el nombre de una canción.");
+    // Topes: 5 al día por persona, 40 por lista y 80 entre todas, para cuidar los cupos gratis de YouTube y de la IA.
+    const s = await enDj(async (q) => {
+      await q`select pg_advisory_xact_lock(4207)`;
+      const [n] = await q`select count(*) filter (where invitado_id = ${yo.id} and decision <> 'fallo')::int as mias, count(*) filter (where lista_id = ${yo.lista_id})::int as lista, count(*)::int as todas
+        from dj.sugerencias where creada_en >= ${q.unsafe(HOY)}`;
+      if (n.mias >= POR_DIA) return "Ya usaste tus 5 de hoy. Deja algo para los demás.";
+      if (n.lista >= 40 || n.todas >= 80) return "Por hoy ya me sugirieron de todo. Vuelve mañana.";
+      return (await q`insert into dj.sugerencias (lista_id, invitado_id, texto) values (${yo.lista_id}, ${yo.id}, ${texto}) returning id`)[0];
+    });
+    if (typeof s === "string") throw new Fallo(429, s);
+    enSegundoPlano(decidirSugerencia(s.id));
+    return Response.json({ id: Number(s.id) });
   },
   // Cierra la sesión en el servidor: la de este aparato o la de todos.
   async "POST salir"(req) {
