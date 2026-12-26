@@ -13,11 +13,6 @@ create table dj.dueno (
   permiso text not null,               -- permiso de Google para renovar el acceso
   conectado_en timestamptz not null default now()
 );
--- Intentos de entrar que están esperando la respuesta de Google.
-create table dj.entradas (
-  estado_hash text primary key,
-  creada_en timestamptz not null default now()
-);
 create table dj.sesiones (
   llave_hash text primary key,
   creada_en timestamptz not null default now(),
@@ -33,11 +28,9 @@ create table dj.gustos (
 );
 
 alter table dj.dueno enable row level security;
-alter table dj.entradas enable row level security;
 alter table dj.sesiones enable row level security;
 alter table dj.gustos enable row level security;
 create policy servidor on dj.dueno to dj_app using (true) with check (true);
-create policy servidor on dj.entradas to dj_app using (true) with check (true);
 create policy servidor on dj.sesiones to dj_app using (true) with check (true);
 create policy servidor on dj.gustos to dj_app using (true) with check (true);
 grant select, insert, update, delete on all tables in schema dj to dj_app;

@@ -45,7 +45,9 @@ Cada copia es de una sola persona: la primera cuenta de YouTube que entra queda 
 
 - Las claves viven en los secretos de Supabase. La página no tiene ninguna.
 - El servidor trabaja con un rol que solo ve el esquema `dj`, y de cada sesión guarda solo una huella (SHA-256).
-- La página solo ejecuta su propio código y solo se conecta a tu Supabase y a las fuentes de Google (Content Security Policy).
+- La página solo ejecuta su propio código y solo se conecta a tu Supabase (Content Security Policy). No carga nada de otros sitios.
+- Se puede cerrar la sesión en un aparato o en todos, y ahí mismo deja de servir. Si no, vence a los 30 días.
+- Solo entra la cuenta de YouTube dueña. Cualquier otra persona que abra la página ve la portada y nada más.
 
 ## Probar el servidor
 

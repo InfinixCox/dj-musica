@@ -1,3 +1,5 @@
+@font-face{font-family:Archivo;src:url(archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+@font-face{font-family:Figtree;src:url(figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
 :root{color-scheme:light dark;--raya:color-mix(in srgb,var(--tinta) 14%,transparent);--titulo:"Archivo",sans-serif;--ajuste:1.05;--luz1:#ff0033;--luz2:#ff7a00;
   --fondo:light-dark(#fff,#030303);--papel:light-dark(#efeff1,#1d1d1f);--tinta:light-dark(#0f0f0f,#fff);--suave:light-dark(#55555c,#b0b0b6);
   --fucsia:light-dark(#e1002d,#ff0033);--sobre-fucsia:#fff;--azul:var(--tinta);--sobre-azul:var(--fondo)}

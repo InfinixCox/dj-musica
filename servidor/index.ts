@@ -1,6 +1,6 @@
 // Servidor del DJ: conecta la cuenta de YouTube del dueño, lee sus "me gusta" y crea las listas que arma la IA.
 // Rutas: GET /dj/estado, GET /dj/entrar, GET /dj/volver, POST /dj/gustos, POST /dj/listas
-//   y para la página: GET /dj/datos, POST /dj/pedir, reintentar, voto, regla, olvidar
+//   y para la página: GET /dj/datos, POST /dj/pedir, reintentar, voto, regla, olvidar, salir
 import postgres from "npm:postgres@3.4.7";
 import { elegir, hayIA } from "./ia.ts";
 
@@ -167,17 +167,15 @@ const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
   },
   async "GET entrar"() {
     if (!ID || !SECRETO) throw new Fallo(503, "Faltan las claves de Google en el servidor.");
-    const estado = azar(), h = await hash(estado);
-    await enDj(async (q) => { await q`delete from dj.entradas where creada_en < now() - interval '10 minutes'`; await q`insert into dj.entradas (estado_hash) values (${h})`; });
+    const estado = azar();
     const p = new URLSearchParams({ client_id: ID, redirect_uri: `${RAIZ}/volver`, response_type: "code", scope: "https://www.googleapis.com/auth/youtube", access_type: "offline", prompt: "consent", state: estado });
-    return new Response(null, { status: 302, headers: { location: `${G_ENTRAR}?${p}`, "set-cookie": `dj_estado=${estado}; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax` } });
+    return new Response(null, { status: 302, headers: { location: `${G_ENTRAR}?${p}`, "set-cookie": `__Host-dj=${estado}; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax` } });
   },
   async "GET volver"(req, url) {
     const estado = url.searchParams.get("state") ?? "", codigo = url.searchParams.get("code");
-    const galleta = req.headers.get("cookie")?.match(/dj_estado=([^;]+)/)?.[1];
-    const h = await hash(estado);
-    const [valida] = await enDj((q) => q`delete from dj.entradas where estado_hash = ${h} and creada_en > now() - interval '10 minutes' returning 1`);
-    if (!estado || galleta !== estado || !valida) throw new Fallo(400, "Este enlace ya venció. Vuelve a entrar desde el DJ.");
+    const galleta = req.headers.get("cookie")?.match(/__Host-dj=([^;]+)/)?.[1];
+    // Solo sigue si el permiso se pidió desde este mismo navegador en los últimos 10 minutos (lo que dura la galleta).
+    if (estado.length < 40 || galleta !== estado) throw new Fallo(400, "Este enlace ya venció. Vuelve a entrar desde el DJ.");
     if (!codigo) throw new Fallo(400, "No diste el permiso, así que no se conectó nada.");
     const t = await pedirToken({ grant_type: "authorization_code", code: codigo, redirect_uri: `${RAIZ}/volver` });
     if (!String(t.scope).split(" ").includes("https://www.googleapis.com/auth/youtube") || !t.refresh_token) throw new Fallo(400, "Faltó marcar el permiso de YouTube. Vuelve a entrar y márcalo.");
@@ -192,7 +190,7 @@ const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
     });
     if (!entro) throw new Fallo(403, "Este DJ ya tiene dueño, y es otra cuenta.");
     const g = await leerGustos(t.access_token);
-    if (PAGINA) return new Response(null, { status: 302, headers: { location: `${PAGINA}#sesion=${llave}` } });
+    if (PAGINA) return new Response(null, { status: 302, headers: { location: `${PAGINA}#sesion=${llave}`, "cache-control": "no-store", "referrer-policy": "no-referrer", "set-cookie": "__Host-dj=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax" } });
     return texto(`Listo, tu cuenta quedó conectada. Encontré ${g.canciones} canciones con "me gusta". Ya puedes cerrar esta pestaña.`);
   },
   async "POST gustos"(req) {
@@ -257,8 +255,16 @@ const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
     await enDj(async (q) => q`delete from dj.reglas where id = ${Number((await cuerpoDe(req)).id) || 0}`);
     return Response.json({ bien: true });
   },
-  // No pide sesión: no recibe nada de quien llama, solo termina listas que ya están escritas en la base.
-  async "POST listas"() {
+  // Cierra la sesión en el servidor: la de este aparato o la de todos.
+  async "POST salir"(req) {
+    await exigirSesion(req);
+    const h = await hash(req.headers.get("authorization")!.replace(/^Bearer /, "")), todas = (await cuerpoDe(req)).todas === true;
+    await enDj((q) => q`delete from dj.sesiones where ${todas} or llave_hash = ${h}`);
+    return Response.json({ bien: true });
+  },
+  // Termina la lista pendiente más vieja.
+  async "POST listas"(req) {
+    await exigirSesion(req);
     const l = await tomar();
     return Response.json(l ? await crearLista(l) : { pendientes: 0 });
   },
@@ -275,7 +281,7 @@ async function atender(req: Request) {
   catch (e) {
     const f = e instanceof Fallo ? e : new Fallo(500, "Algo falló en el servidor. Intenta otra vez.");
     if (f !== e) console.error(e);
-    r = req.method === "GET" && nombre !== "estado" ? texto(f.message, f.codigo) : Response.json({ error: f.message }, { status: f.codigo });
+    r = /^(entrar|volver)$/.test(nombre) ? texto(f.message, f.codigo) : Response.json({ error: f.message }, { status: f.codigo });
   }
   for (const [k, v] of Object.entries(cors)) r.headers.set(k, v);
   return r;

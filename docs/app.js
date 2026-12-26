@@ -1,4 +1,5 @@
 {
+if (top !== self) { document.body.textContent = 'Abre el DJ directamente, no dentro de otra página.'; throw new Error('dentro de un marco'); } // evita que otra web lo muestre por debajo
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
@@ -18,7 +19,7 @@ async function pedirAlServidor(ruta, cuerpo) {
   try { r = await fetch(SERVIDOR + ruta, { method: cuerpo ? 'POST' : 'GET', headers: { authorization: 'Bearer ' + llave, ...(cuerpo && { 'content-type': 'application/json' }) }, body: cuerpo && JSON.stringify(cuerpo) }); }
   catch { throw new Error('No hay conexión con el DJ. Revisa tu internet.'); }
   const j = await r.json().catch(() => ({}));
-  if (r.status === 401) { salir(); throw new Error(j.error || 'Vuelve a entrar.'); }
+  if (r.status === 401) { fallo = j.error || ''; salir(); throw new Error(j.error || 'Vuelve a entrar.'); }
   if (!r.ok) throw new Error(j.error || 'El DJ no respondió bien. Intenta otra vez.');
   return j;
 }
@@ -62,7 +63,7 @@ const VISTAS = {
     <section class="banda"><h2>Lo que más tienes en “me gusta”</h2><p class="nota">Toca un artista para que no te lo ponga.</p><div class="gustos">${D.artistas.map(({ a }) => `<button type="button" aria-pressed="${!veto(a)}" data-a="artista" data-k="${esc(a)}">${esc(a)}</button>`).join('')}</div>
     <h2>Lo que debo recordar</h2><form class="pedir" data-f="regla" style="margin:14px 0;max-width:640px"><input id="regla" aria-label="Algo que el DJ debe recordar" placeholder="Casi nunca me pongas reguetón" maxlength="200" autocomplete="off"><button class="azul">Anotar</button></form>
     <ul class="reglas">${D.reglas.map(r => `<li><span>${esc(r.texto)}</span><button type="button" data-a="olvidar" data-i="${r.id}" aria-label="Olvidar: ${esc(r.texto)}">Olvidar</button></li>`).join('')}</ul>
-    <p style="margin-top:32px"><button class="linea" type="button" data-a="salir">Salir en este navegador</button></p></section>`; },
+    <div class="fila" style="margin-top:32px"><button class="linea" type="button" data-a="salir">Cerrar sesión aquí</button><button class="linea" type="button" data-a="salir" data-k="todas">Cerrar en todos los aparatos</button></div></section>`; },
 };
 const SECC = { dj: 'DJ', listas: 'Listas', gustos: 'Gustos' };
 const ruta = () => VISTAS[location.hash.slice(1)] ? location.hash.slice(1) : 'dj';
@@ -100,7 +101,7 @@ async function pedir(t) {
 }
 
 const ACC = {
-  ir: d => ir(d.k), entrar: () => { location.href = SERVIDOR + 'entrar'; }, recargar: () => { fallo = ''; pintar(); cargar(); }, salir: () => { fallo = ''; salir(); },
+  ir: d => ir(d.k), entrar: () => { location.href = SERVIDOR + 'entrar'; }, recargar: () => { fallo = ''; pintar(); cargar(); }, salir: async d => { try { await pedirAlServidor('salir', { todas: d.k === 'todas' }); } catch (e) { return avisar(`No pude cerrar la sesión. ${e.message}`); } fallo = ''; salir(); },
   idea: d => { $('#pedido').value = d.k; $('#pedido').focus(); },
   reintentar: d => hacer('reintentar', { id: +d.i }),
   voto: (d, b) => { b.disabled = true; return hacer('voto', { lista: +d.l, video: d.v, voto: +d.n }, { 1: 'Anotado: más como esa', 0: 'Listo, lo olvido', [-1]: 'Fuera de la lista. No la vuelvo a poner' }[d.n]); },

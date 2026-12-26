@@ -33,14 +33,14 @@ try {
   const entrar = async () => { const r = await f('entrar'); assert.equal(r.status, 302); return [new URL(r.headers.get('location')).searchParams.get('state'), r.headers.get('set-cookie').split(';')[0]]; };
   let [e, c] = await entrar();
   assert.equal((await f(`volver?code=x&state=${e}`)).status, 400, 'sin la galleta del navegador no entra');
-  assert.equal((await f(`volver?code=x&state=${e}`, { headers: { cookie: c } })).status, 400, 'cada intento sirve una vez');
+  assert.equal((await f('volver?code=x&state=otro', { headers: { cookie: c } })).status, 400, 'el estado debe ser el mismo'); assert.equal((await f('volver?code=x&state=', { headers: { cookie: '__Host-dj=' } })).status, 400);
   [e, c] = await entrar(); assert.equal((await f(`volver?code=malo&state=${e}`, { headers: { cookie: c } })).status, 401);
   alcance = 'openid'; [e, c] = await entrar(); assert.equal((await f(`volver?code=x&state=${e}`, { headers: { cookie: c } })).status, 400); alcance = 'https://www.googleapis.com/auth/youtube';
   [e, c] = await entrar(); let r = await f(`volver?code=x&state=${e}`, { headers: { cookie: c } }); assert.equal(r.status, 302, await r.text());
   const llave = r.headers.get('location').split('#sesion=')[1]; assert.ok(llave.length > 40);
   assert.equal((await f('gustos', { method: 'POST' })).status, 401);
   assert.deepEqual(await (await f('gustos', { method: 'POST', headers: { authorization: 'Bearer ' + llave } })).json(), { canciones: 2, vistos: 3 });
-  const listas = () => f('listas', { method: 'POST' });
+  const listas = () => f('listas', { method: 'POST', headers: { authorization: 'Bearer ' + llave } });
   assert.equal((await listas()).status, 502, 'YouTube se corta a mitad'); assert.deepEqual(await (await listas()).json(), { creada: 1, canciones: 2 });
   assert.deepEqual(agregadas, ['a', 'corte', 'd'], 'sigue donde quedó, en orden y sin repetir'); assert.equal(creadas, 1); assert.deepEqual(await (await listas()).json(), { pendientes: 0 });
   assert.equal((await f('pedir', { method: 'POST', body: '{"pedido":"rumba"}' })).status, 401, 'solo el dueño pide');
@@ -48,13 +48,14 @@ try {
   const lista = async () => { for (;;) { const l = (await yo('datos')).listas[0]; if (l.estado !== 'armando') return l; await new Promise(r => setTimeout(r, 200)); } };
   agregadas = []; assert.deepEqual(await yo('pedir', { pedido: 'rumba' }), { id: 2 }); let l = await lista(); assert.equal(l.estado, 'lista', l.error); assert.equal(l.nombre, 'Rumba');
   assert.deepEqual(agregadas, ['c', 'nueva1'], 'sin repetidas, sin números falsos y sin canciones inventadas'); assert.notEqual(preguntas[0].model, preguntas[1].model);
-  for (const x of ['datos', 'pedir', 'reintentar', 'voto', 'regla', 'olvidar']) assert.equal((await f(x, x === 'datos' ? {} : { method: 'POST', body: '{}' })).status, 401, x);
+  for (const x of ['datos', 'pedir', 'reintentar', 'voto', 'regla', 'olvidar', 'salir', 'listas', 'gustos']) assert.equal((await f(x, x === 'datos' ? {} : { method: 'POST', body: '{}' })).status, 401, x);
   await yo('voto', { lista: 2, video: 'c', voto: -1 }); assert.deepEqual(borradas, ['item-c']); assert.deepEqual((await lista()).canciones.map(c => c.v), ['nueva1']);
   await yo('voto', { lista: 2, video: 'nueva1', voto: 1 }); assert.equal((await lista()).canciones[0].voto, 1);
   const regla = await yo('regla', { texto: 'Más bolero' }); await yo('pedir', { pedido: 'otra' }); l = await lista(); const p3 = preguntas.at(-1).input;
   assert.ok(p3.includes('Más bolero') && p3.includes('Le gustó que pusieras, busca ese estilo: Canción Buena') && !/\d+\. Tc/.test(p3), 'aprende de los votos');
   await yo('olvidar', { id: regla.id }); assert.equal((await yo('datos')).reglas.length, 1);
   assert.ok(preguntas[1].input.includes('Nada de Morat') && preguntas[1].input.includes('Pedido: rumba') && !JSON.stringify(preguntas).includes('UC1'));
+  await yo('salir', {}); assert.equal((await f('datos', { headers: { authorization: 'Bearer ' + llave } })).status, 401, 'al salir la llave deja de servir');
   canal = 'UC2'; [e, c] = await entrar(); assert.equal((await f(`volver?code=x&state=${e}`, { headers: { cookie: c } })).status, 403, 'otra cuenta no puede quedarse con el DJ');
   s.kill(); await pg.stop(); // la base simulada solo atiende una conexión a la vez
   assert.deepEqual((await db.query('select video_id,canal,orden from dj.gustos order by orden')).rows, [{ video_id: 'a', canal: 'Joe Arroyo', orden: 0 }, { video_id: 'c', canal: 'MarcAnthony', orden: 1 }]);
