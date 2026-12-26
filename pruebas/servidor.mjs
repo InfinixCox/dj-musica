@@ -1,8 +1,10 @@
 // Prueba el servidor con una base de datos y un Google simulados. No toca ninguna cuenta real.
 import { PGlite } from '@electric-sql/pglite'; import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { spawn } from 'child_process'; import http from 'http'; import fs from 'fs'; import assert from 'assert';
-const db = new PGlite(); await db.exec('create schema compras; create table compras.secreta(x int);' + fs.readFileSync('base-de-datos/1-esquema.sql', 'utf8') + fs.readFileSync('base-de-datos/2-listas.sql', 'utf8') + fs.readFileSync('base-de-datos/3-ia.sql', 'utf8') + fs.readFileSync('base-de-datos/4-pagina.sql', 'utf8') + fs.readFileSync('base-de-datos/5-invitados.sql', 'utf8') + "insert into dj.reglas (texto) values ('Nada de Morat');");
-await db.exec(`insert into dj.listas (nombre) values ('Prueba'); insert into dj.lista_canciones (lista_id, posicion, video_id, titulo, canal) values (1,1,'a','A','X'),(1,2,'borrado','B','X'),(1,3,'corte','C','X'),(1,4,'d','D','X')`);
+const db = new PGlite(); await db.exec('create schema compras; create table compras.secreta(x int);' + fs.readFileSync('base-de-datos/1-esquema.sql', 'utf8') + fs.readFileSync('base-de-datos/2-listas.sql', 'utf8') + fs.readFileSync('base-de-datos/3-ia.sql', 'utf8') + fs.readFileSync('base-de-datos/4-pagina.sql', 'utf8') + fs.readFileSync('base-de-datos/5-invitados.sql', 'utf8') + fs.readFileSync('base-de-datos/6-reuniones.sql', 'utf8') + "insert into dj.reglas (texto) values ('Nada de Morat');");
+await db.exec(`insert into dj.listas (nombre) values ('Prueba'); insert into dj.lista_canciones (lista_id, posicion, video_id, titulo, canal) values (1,1,'a','A','X'),(1,2,'borrado','B','X'),(1,3,'corte','C','X'),(1,4,'d','D','X');
+  insert into dj.listas (id, nombre, playlist_id, terminada_en) overriding system value values (-5, 'Fiesta', 'PL1', now());
+  insert into dj.lista_canciones (lista_id, posicion, video_id, titulo, canal, estado, nueva) select -5, n, substr('mndop', n, 1), 'S' || n, 'X', 'agregada', true from generate_series(1, 5) n`);
 const pg = new PGLiteSocketServer({ db, port: 5499, host: '127.0.0.1', maxConnections: 5 }); await pg.start();
 let agregadas = [], creadas = 0, corte = 5, preguntas = [], borradas = [], canal = 'UC1', alcance = 'https://www.googleapis.com/auth/youtube';
 http.createServer((q, r) => {
@@ -20,6 +22,7 @@ http.createServer((q, r) => {
     if (id === 'borrado') return j({ error: { errors: [{ reason: 'videoNotFound' }] } }, 404);
     if (id === 'corte' && corte-- > 0) { return j({ error: { errors: [{ reason: 'SERVICE_UNAVAILABLE' }] } }, 409); }
     agregadas.push(id); j({ id: 'x' }); }); return; }
+  if (u.searchParams.get('part') === 'status') return j({ items: u.searchParams.get('id').split(',').map(id => ({ id, status: { embeddable: id !== 'd' } })) });
   if (u.searchParams.get('part') === 'contentDetails') return j({ items: [{ contentDetails: { duration: u.searchParams.get('id') === 'larga1' ? 'PT2H3M' : 'PT4M1S' } }] });
   if (u.pathname === '/yt/search' && /Larga|Floja/.test(u.searchParams.get('q'))) { const t = /Larga/.test(u.searchParams.get('q')) ? 'Larga' : 'Floja'; return j({ items: [{ id: { videoId: t.toLowerCase() + '1' }, snippet: { title: 'Alguien ' + t, channelTitle: 'Alguien' } }] }); }
   if (u.pathname === '/yt/search') return j({ items: [{ id: { videoId: 'nueva1' }, snippet: { title: 'ALGUIEN - Cancion buena (Video)', channelTitle: 'Alguien Oficial' } }] });
@@ -50,7 +53,7 @@ try {
   const lista = async () => { for (;;) { const l = (await yo('datos')).listas[0]; if (l.estado !== 'armando') return l; await new Promise(r => setTimeout(r, 200)); } };
   agregadas = []; assert.deepEqual(await yo('pedir', { pedido: 'rumba' }), { id: 2 }); let l = await lista(); assert.equal(l.estado, 'lista', l.error); assert.equal(l.nombre, 'Rumba');
   assert.deepEqual(agregadas, ['c', 'nueva1'], 'sin repetidas, sin números falsos y sin canciones inventadas'); assert.notEqual(preguntas[0].model, preguntas[1].model);
-  for (const x of ['datos', 'pedir', 'reintentar', 'voto', 'regla', 'olvidar', 'salir', 'listas', 'gustos', 'enlace', 'va', 'decidir', 'fiesta', 'unirme', 'sugerir']) assert.equal((await f(x, x === 'datos' ? {} : { method: 'POST', body: '{"nombre":"x"}' })).status, 401, x);
+  for (const x of ['datos', 'pedir', 'reintentar', 'voto', 'regla', 'olvidar', 'salir', 'listas', 'gustos', 'enlace', 'va', 'decidir', 'fiesta', 'unirme', 'sugerir', 'reunion', 'suena', 'mover', 'terminar']) assert.equal((await f(x, x === 'datos' ? {} : { method: 'POST', body: '{"nombre":"x"}' })).status, 401, x);
   await yo('voto', { lista: 2, video: 'c', voto: -1 }); assert.deepEqual(borradas, ['item-c']); assert.deepEqual((await lista()).canciones.map(c => c.v), ['nueva1']);
   await yo('voto', { lista: 2, video: 'nueva1', voto: 1 }); assert.equal((await lista()).canciones[0].voto, 1);
   const regla = await yo('regla', { texto: 'Más bolero' }); await yo('pedir', { pedido: 'otra' }); l = await lista(); const p3 = preguntas.at(-1).input;
@@ -75,7 +78,20 @@ try {
   assert.ok((await yo('datos')).listas.find(l => l.id == 1).canciones.some(c => c.v === 'nueva1' && c.por === 'Ana <b>'));
   await yo('decidir', { id: sg[0].id, poner: true }); assert.ok(agregadas.includes('floja1'), 'el dueño puede poner la que el DJ no quiso');
   await sug('mala', ana); assert.ok(preguntas.at(-1).input.includes('El dueño te corrigió: sí puso Floja') && !JSON.stringify(preguntas).includes('Ana'), 'aprende y no manda nombres'); await sug('mala', ana); await sug('mala', ana); assert.equal(await sug('mala', ana), 429, 'cinco al día');
-  for (const q of ['datos', 'pedir', 'voto', 'regla', 'decidir', 'enlace', 'salir']) for (const h of ['Invitado ', 'Bearer ']) assert.equal((await f(q, { method: q === 'datos' ? 'GET' : 'POST', headers: { authorization: h + beto }, ...(q !== 'datos' && { body: '{}' }) })).status, 401, 'un invitado no puede ' + q);
+  for (const q of ['datos', 'pedir', 'voto', 'regla', 'decidir', 'enlace', 'salir', 'reunion', 'suena', 'mover', 'terminar']) for (const h of ['Invitado ', 'Bearer ']) assert.equal((await f(q, { method: q === 'datos' ? 'GET' : 'POST', headers: { authorization: h + beto }, ...(q !== 'datos' && { body: '{}' }) })).status, 401, 'un invitado no puede ' + q);
+  // Reunión, con una lista de cinco canciones: la 'd' no se deja oír fuera de YouTube
+  const dana = (await gj('unirme', { codigo: (await yo('enlace', { lista: -5 })).codigo, nombre: 'Dana' })).llave;
+  const cola = async () => (await yo('datos')).listas.find(l => l.id === -5).canciones.map(c => c.v).join();
+  const { id: reu } = await yo('reunion', { lista: -5, aparato: 'pc' }); assert.equal(typeof reu, 'number');
+  let D = await yo('datos'); assert.deepEqual([D.reuniones[0].viva, D.reuniones[0].lista, D.listas.find(l => l.id === -5).canciones.filter(c => !c.ok).map(c => c.v)], [true, -5, ['d']]);
+  const suena = (video, o) => yo('suena', { reunion: reu, video, aparato: 'pc', ...o });
+  await suena('m'); await suena('m'); v = await gj('fiesta', {}, dana); assert.deepEqual([v.vivo, v.suena.v, v.sonaron, v.siguen.map(c => c.v)], [true, 'm', [], ['n', 'o', 'p']], 'el invitado no ve la que se va a saltar');
+  x = await sug('buena', dana); assert.equal(x.d, 'si', x.razon); assert.equal(await cola(), 'm,n,d,nueva1,o,p', 'la aprobada entra después de la que sigue');
+  x = await sug('floja', dana); if (x.d === 'otra') assert.ok(/^m,n,d,nueva1,\w+,o,p$/.test(await cola()), 'y las siguientes, detrás: ' + await cola());
+  await yo('mover', { lista: -5, video: 'p' }); assert.ok((await cola()).startsWith('m,p,n,d,nueva1')); assert.ok((await yo('mover', { lista: -5, video: 'm' })).error);
+  await suena('n', { falla: true }); await suena('nueva1'); D = await yo('datos'); assert.deepEqual(D.reuniones[0].canciones.map(c => [c.v, c.por]), [['m', ''], ['nueva1', 'Dana']]);
+  v = await gj('fiesta', {}, dana); assert.deepEqual([v.sonaron.map(c => c.v), v.suena.v], [['m'], 'nueva1'], 'solo lo que de verdad sonó');
+  await yo('terminar', { reunion: reu }); assert.ok((await suena('o')).error); D = await yo('datos'); assert.deepEqual([D.reuniones[0].viva, D.reuniones[0].canciones.length], [false, 2]); assert.equal((await gj('fiesta', {}, dana)).vivo, false);
   await yo('enlace', { lista: 1, anular: true }); assert.equal((await g('fiesta', {}, beto)).status, 401); assert.equal((await g('fiesta', { codigo })).status, 401); assert.equal(await sug('buena', beto), 401); assert.equal((await g('unirme', { codigo, nombre: 'Z' })).status, 401);
   assert.notEqual((await yo('enlace', { lista: 1 })).codigo, codigo); assert.equal((await g('fiesta', {}, beto)).status, 401, 'un enlace nuevo no revive a los de antes');
   await yo('salir', {}); assert.equal((await f('datos', { headers: { authorization: 'Bearer ' + llave } })).status, 401, 'al salir la llave deja de servir');

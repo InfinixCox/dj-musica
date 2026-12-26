@@ -11,8 +11,7 @@ Un DJ con inteligencia artificial y algo de humor. Le dices el plan ("salsa viej
 - Aprende: con un pulgar arriba busca más de ese estilo, con uno abajo saca la canción y no la vuelve a poner. También le puedes anotar reglas.
 - Guarda todas las listas que te ha hecho.
 - Un enlace por lista para tus invitados: sugieren canciones, el DJ aprueba, rechaza o propone otra, y tú puedes cambiar lo que decidió.
-
-Pendiente: un modo en vivo para reuniones.
+- **Modo reunión**, para el computador conectado al parlante: la música suena en la página con el reproductor oficial de YouTube. El DJ sabe qué sonó y qué falta, mete las sugerencias aprobadas entre las que siguen y guarda el historial.
 
 ## Cómo está hecho
 
@@ -41,13 +40,14 @@ Cada copia es de una sola persona: la primera cuenta de YouTube que entra queda 
 - YouTube da 10.000 unidades al día y agregar cada canción cuesta 50. Alcanza para unas 7 listas diarias de 25 canciones.
 - YouTube no entrega el historial de lo que escuchas, así que el DJ se guía por tus "me gusta" y tus correcciones.
 - En el nivel gratis de Gemini, Google puede usar lo que se le envía para mejorar sus productos. El DJ solo le manda canciones, reglas y pedidos, nunca nombres ni datos de la cuenta.
+- En el modo reunión el video debe quedar a la vista, porque así lo piden las reglas de YouTube, y algunas canciones no dejan que se oigan fuera de YouTube: el DJ se las salta.
 - Cada invitado puede sugerir 5 canciones al día. Hay un tope de 40 por lista y 80 en total, para cuidar los cupos gratis.
 
 ## Seguridad
 
 - Las claves viven en los secretos de Supabase. La página no tiene ninguna.
 - El servidor trabaja con un rol que solo ve el esquema `dj`, y de cada sesión guarda solo una huella (SHA-256).
-- La página solo ejecuta su propio código y solo se conecta a tu Supabase (Content Security Policy). No carga nada de otros sitios.
+- La página solo ejecuta su propio código y solo se conecta a tu Supabase (Content Security Policy). La única excepción es el reproductor oficial de YouTube, que se carga al empezar una reunión.
 - Se puede cerrar la sesión en un aparato o en todos, y ahí mismo deja de servir. Si no, vence a los 30 días.
 - Solo entra la cuenta de YouTube dueña. Cualquier otra persona que abra la página ve la portada y nada más.
 - El enlace de invitados es al azar y se puede anular: al hacerlo salen todos los que entraron con él. Un invitado solo ve lo que ya sonó, las 3 que siguen y sus propias sugerencias.

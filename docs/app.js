@@ -30,7 +30,7 @@ async function pedirAlServidor(ruta, cuerpo) {
   if (!r.ok) throw new Error(j.error || 'El DJ no respondió bien. Intenta otra vez.');
   return j;
 }
-function salir() { llave = ''; D = null; clearTimeout(reloj); try { localStorage.removeItem('dj-sesion'); } catch { /* nada guardado */ } pintar(); }
+function salir() { if (R) callar(); llave = ''; D = null; clearTimeout(reloj); try { localStorage.removeItem('dj-sesion'); } catch { /* nada guardado */ } pintar(); }
 
 const ICO = { mas: '<path d="M7 10v10H3V10zM7 10l4-7c2 0 3 1 3 3l-1 4h6c1 0 2 1 2 2l-2 6c0 1-1 2-2 2H7"/>', menos: '<path d="M7 14V4H3v10zM7 14l4 7c2 0 3-1 3-3l-1-4h6c1 0 2-1 2-2l-2-6c0-1-1-2-2-2H7"/>' };
 const ico = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${ICO[n]}</svg>`;
@@ -49,15 +49,23 @@ function ondas(v, trabajando) {
   return `<svg class="dibujo ${trabajando ? 'trabajando' : ''}" viewBox="0 0 448 420" aria-hidden="true"><linearGradient id="onda" gradientUnits="userSpaceOnUse" x2="448"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>${[90, 150, 230, 130, 300, 210, 360, 260, 400, 180, 320, 240, 140, 210, 100].map((h, i) => `<rect class="barrita" style="animation-delay:-${(i * 37) % 100 / 50}s" x="${i * 30 + 4}" y="${420 - h}" width="20" height="${h}" rx="4" fill="url(#onda)"/>`).join('')}</svg>`;
 }
 
+// Modo reunión. R existe solo en la pestaña que está poniendo la música.
+let R = null, terminando = 0, moviendo = false;
+const APARATO = crypto.randomUUID();
+const viva = () => D?.reuniones.find(r => r.viva);
+const listaViva = () => { const v = viva(); return v && D.listas.find(l => l.id === v.lista); };
+const enCola = (l, desde) => l.canciones.filter(c => c.p > desde && c.e === 'agregada');
+const COMENTOS = ['Esto no lo para nadie. Bueno, los vecinos.', 'El que no baile, que por lo menos sirva hielo.', 'Suban un poquito, que esa se lo merece.', 'Anoten la hora: aquí empezó lo bueno.', 'Yo solo pongo la música. Lo demás es culpa de ustedes.'];
+
 const enlace = l => `https://music.youtube.com/playlist?list=${encodeURIComponent(l.playlist_id)}`;
-const canciones = l => `<ol>${l.canciones.map(c => `<li class="can ${l.codigo && c.p === l.va ? 'suena-ya' : l.codigo && c.p < l.va ? 'sono' : ''}">${l.codigo ? `<button type="button" class="aqui" aria-label="Marcar que va sonando ${esc(c.t)}" aria-pressed="${c.p === l.va}" data-a="va" data-l="${l.id}" data-p="${c.p === l.va ? 0 : c.p}">${cara(c.v)}</button>` : cara(c.v)}<div><b>${esc(c.t)}</b><small>${l.codigo && c.p === l.va ? '<i>Sonando.</i> ' : ''}${esc(c.a)}${c.por ? ` <i>La sugirió ${esc(c.por)}</i>` : c.nueva ? ' <i>Nueva para ti</i>' : ''}</small></div>${l.estado === 'lista' ? `<div class="fila"><button type="button" aria-label="Más como ${esc(c.t)}" aria-pressed="${c.voto === 1}" data-a="voto" data-l="${l.id}" data-v="${esc(c.v)}" data-n="${c.voto === 1 ? 0 : 1}">${ico('mas')}</button><button type="button" aria-label="Quitar ${esc(c.t)} y no ponerla más" data-a="voto" data-l="${l.id}" data-v="${esc(c.v)}" data-n="-1">${ico('menos')}</button></div>` : ''}</li>`).join('')}</ol>`;
+const canciones = l => { const marca = l.codigo && viva()?.lista !== l.id; return `<ol>${l.canciones.map(c => `<li class="can ${marca && c.p === l.va ? 'suena-ya' : marca && c.p < l.va ? 'sono' : ''}">${marca ? `<button type="button" class="aqui" aria-label="Marcar que va sonando ${esc(c.t)}" aria-pressed="${c.p === l.va}" data-a="va" data-l="${l.id}" data-p="${c.p === l.va ? 0 : c.p}">${cara(c.v)}</button>` : cara(c.v)}<div><b>${esc(c.t)}</b><small>${marca && c.p === l.va ? '<i>Sonando.</i> ' : ''}${esc(c.a)}${c.por ? ` <i>La sugirió ${esc(c.por)}</i>` : c.nueva ? ' <i>Nueva para ti</i>' : ''}</small></div>${l.estado === 'lista' ? `<div class="fila"><button type="button" aria-label="Más como ${esc(c.t)}" aria-pressed="${c.voto === 1}" data-a="voto" data-l="${l.id}" data-v="${esc(c.v)}" data-n="${c.voto === 1 ? 0 : 1}">${ico('mas')}</button><button type="button" aria-label="Quitar ${esc(c.t)} y no ponerla más" data-a="voto" data-l="${l.id}" data-v="${esc(c.v)}" data-n="-1">${ico('menos')}</button></div>` : ''}</li>`).join('')}</ol>`; };
 const SELLO = { si: ['Aprobada', ''], no: ['No va', 'no'], otra: ['Mejor esta', 'otra'], pensando: ['Pensando', 'espera'], fallo: ['Falló', 'espera'] };
 const sugerencia = (s, dueno) => `<li class="sug"><div class="fila"><b>${esc(s.t || s.texto)}</b><span class="sello ${SELLO[s.d][1]}">${SELLO[s.d][0]}</span></div>${s.a ? `<p class="nota">${esc(s.a)}</p>` : ''}${s.otra ? `<p>Entró <b>${esc(s.otra)}</b>.</p>` : ''}
   <p class="nota">${dueno ? `La sugirió ${esc(s.quien)}. ` : ''}${s.d === 'pensando' ? 'Déjame oírla un segundo…' : esc(s.razon || (s.d === 'fallo' ? 'Se me cruzaron los cables.' : ''))}</p>
   ${dueno && /si|no|otra/.test(s.d) ? `<div class="fila"><button type="button" data-a="decidir" data-i="${s.id}" data-n="${s.d === 'si' ? '' : 1}">${s.d === 'si' ? 'Mejor sácala' : 'Ponla de todas formas'}</button></div>` : ''}</li>`;
 const direccion = l => `${location.origin}${location.pathname}#lista=${l.codigo}`;
 const invitados = l => l.codigo ? `<div class="cab"><h2>Lo que sugirieron</h2><button class="linea" type="button" data-a="compartir" data-i="${l.id}">Compartir enlace</button></div>
-    <p class="nota">Toca la carátula de la canción que va sonando y tus invitados verán lo que ya pasó y las 3 que siguen.</p>
+    <p class="nota">${viva()?.lista === l.id ? 'Las que aprueba el DJ entran después de la que sigue. Tus invitados ven en vivo lo que suena.' : 'Toca la carátula de la canción que va sonando y tus invitados verán lo que ya pasó y las 3 que siguen. En una reunión se marca sola.'}</p>
     <ul>${l.sugerencias.map(s => sugerencia(s, true)).join('') || '<li style="padding:14px 0">Nadie ha sugerido nada todavía.</li>'}</ul>
     <p style="margin-top:18px"><button type="button" data-a="anular" data-i="${l.id}">${anulando === l.id ? 'Toca otra vez para anularlo' : 'Anular enlace'}</button></p>`
   : `<h2>Invita a tus amigos</h2><p class="nota" style="margin:8px 0 16px">Con un enlace podrán sugerir canciones para esta lista. El DJ decide si van y tú puedes cambiarlo.</p><button class="azul" type="button" data-a="invitar" data-i="${l.id}">Crear enlace para invitados</button>${l.sugerencias.length ? `<ul style="margin-top:14px">${l.sugerencias.map(s => sugerencia(s, true)).join('')}</ul>` : ''}`;
@@ -65,26 +73,104 @@ let anulando = 0;
 const cuando = f => new Date(f).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
 const nombre = l => esc(l.nombre || l.pedido);
 
+const botonReunion = l => viva()?.lista === l.id ? '<button class="fuerte" type="button" data-a="ir" data-k="reunion">Ver la reunión</button>' : `<button class="fuerte" type="button" data-a="reunir" data-i="${l.id}">Empezar reunión</button>`;
+
 function actual(l) {
   if (!l) return '<h2>Tu primera lista sale de aquí</h2><p class="nota">Pídele algo al DJ y la verás en este lugar.</p>';
   if (l.estado === 'fallo') return `<h2>${nombre(l)}</h2><p style="margin:10px 0 16px">${esc(l.error || 'Me enredé a mitad de camino.')}</p><div class="fila">${/vuelve a entrar/i.test(l.error) ? '<button class="fuerte" type="button" data-a="entrar">Volver a conectar YouTube</button>' : `<button class="fuerte" type="button" data-a="reintentar" data-i="${l.id}">Intentar otra vez</button>`}</div>${canciones(l)}`;
   if (l.estado === 'armando') { const n = l.canciones.length, van = l.canciones.filter(c => c.e === 'agregada').length; return `<h2>${nombre(l)}</h2><p class="nota" role="status">${n ? `Pasándola a YouTube Music: ${van} de ${n}.` : 'Escogiendo las canciones. Puede tardar un minuto; si quieres, cierra la página y vuelve luego.'}</p>${n ? canciones(l) : ''}`; }
-  return `<div class="dos"><div><div class="cab"><h2>${nombre(l)}</h2><a class="boton azul" href="${enlace(l)}" target="_blank" rel="noopener">Oír en YouTube Music</a></div><p class="nota">Pediste: ${esc(l.pedido)}</p>${canciones(l)}</div><div>${invitados(l)}</div></div>`;
+  return `<div class="dos"><div><div class="cab"><h2>${nombre(l)}</h2><div class="fila">${botonReunion(l)}<a class="boton azul" href="${enlace(l)}" target="_blank" rel="noopener">Oír en YouTube Music</a></div></div><p class="nota">Pediste: ${esc(l.pedido)}</p>${canciones(l)}</div><div>${invitados(l)}</div></div>`;
 }
 const VISTAS = {
   dj: () => { const l = D.listas[0], arma = l?.estado === 'armando'; return `<section class="escena"><div>${ondas(l?.canciones[0]?.v, arma)}</div><div class="dice"><h1>¿Qué ponemos hoy?</h1><p class="dicho">${esc(arma ? (l.comentario || 'Déjame buscar en la maleta de los discos…') : l?.comentario || saludo)}</p>
     <form class="pedir" data-f="pedir"><input id="pedido" aria-label="Qué quieres oír" placeholder="Salsa para cocinar" maxlength="500" autocomplete="off" enterkeyhint="send"><button class="fuerte" ${arma || enviando ? 'disabled' : ''}>Pedir</button></form>
     <div class="fila">${IDEAS.map(t => `<button type="button" data-a="idea" data-k="${t}">${t}</button>`).join('')}</div></div></section>
     <section class="banda">${actual(l)}</section>`; },
-  listas: () => `<section class="sala"><h1>Tus listas</h1><p class="dicho" style="margin-top:10px">Todo lo que te ha armado el DJ.</p></section><section class="banda">${D.listas.filter(l => l.estado === 'lista').map(l => `<details data-l="${l.id}" ${abierta === l.id ? 'open' : ''}><summary><h2>${nombre(l)}</h2><span>${cuando(l.creada_en)}, ${l.canciones.length} canciones</span></summary><p class="nota">${esc(l.comentario || l.pedido)}</p><div class="fila"><a class="boton azul" href="${enlace(l)}" target="_blank" rel="noopener">Oír en YouTube Music</a><button type="button" data-a="parecida" data-i="${l.id}">Pedir otra parecida</button></div><div class="dos"><div>${canciones(l)}</div><div>${invitados(l)}</div></div></details>`).join('') || '<p>Todavía no hay listas.</p>'}</section>`,
+  listas: () => `<section class="sala"><h1>Tus listas</h1><p class="dicho" style="margin-top:10px">Todo lo que te ha armado el DJ.</p></section><section class="banda">${D.listas.filter(l => l.estado === 'lista').map(l => `<details data-l="${l.id}" ${abierta === l.id ? 'open' : ''}><summary><h2>${nombre(l)}</h2><span>${cuando(l.creada_en)}, ${l.canciones.length} canciones</span></summary><p class="nota">${esc(l.comentario || l.pedido)}</p><div class="fila">${botonReunion(l)}<a class="boton azul" href="${enlace(l)}" target="_blank" rel="noopener">Oír en YouTube Music</a><button type="button" data-a="parecida" data-i="${l.id}">Pedir otra parecida</button></div><div class="dos"><div>${canciones(l)}</div><div>${invitados(l)}</div></div></details>`).join('') || '<p>Todavía no hay listas.</p>'}${historial()}</section>`,
+  reunion: () => {
+    const v = viva(), l = listaViva(); if (!l) return '';
+    const cola = enCola(l, l.va), primera = cola.find(c => c.ok), oidas = v.canciones.slice(0, -1).reverse();
+    return `${R ? '' : `<section class="sala"><h1>${nombre(l)}</h1><p class="dicho" style="margin:10px 0 18px">${v.canciones.length ? `Va en ${esc(v.canciones.at(-1).t)}. ` : ''}La música está en otra pestaña o en otro aparato. Desde aquí puedes mover la cola.</p><div class="fila"><button class="fuerte" type="button" data-a="seguir">Seguir la música aquí</button>${botonTerminar()}</div></section>`}
+    <section class="banda dos"><div><h2>Lo que sigue</h2><ol>${cola.map(c => `<li class="can ${c.ok ? '' : 'sono'}">${cara(c.v)}<div><b>${esc(c.t)}</b><small>${esc(c.a)}${c.por ? ` <i>La sugirió ${esc(c.por)}</i>` : ''}${c.ok ? '' : ' <i>No deja sonar aquí, me la salto</i>'}</small></div><div class="fila">${c.ok && c !== primera ? `<button type="button" class="texto" data-a="mover" data-l="${l.id}" data-v="${esc(c.v)}" aria-label="Que ${esc(c.t)} sea la siguiente">Que siga</button>` : ''}<button type="button" aria-label="Quitar ${esc(c.t)} y no ponerla más" data-a="voto" data-l="${l.id}" data-v="${esc(c.v)}" data-n="-1">${ico('menos')}</button></div></li>`).join('') || '<li style="padding:14px 0">No queda nada en la cola. Que alguien sugiera algo.</li>'}</ol>
+      ${oidas.length ? `<h2 style="margin-top:34px">Ya sonaron</h2>${sonadas(oidas)}` : ''}</div><div>${invitados(l)}</div></section>`;
+  },
   gustos: () => { const veto = a => D.reglas.find(r => r.texto === `No pongas a ${a}.`); return `<section class="sala"><h1>Esto sé de tus gustos</h1><p class="dicho" style="margin-top:10px">Corrígeme lo que haga falta. Prometo no ofenderme.</p></section>
     <section class="banda"><h2>Lo que más tienes en “me gusta”</h2><p class="nota">Toca un artista para que no te lo ponga.</p><div class="gustos">${D.artistas.map(({ a }) => `<button type="button" aria-pressed="${!veto(a)}" data-a="artista" data-k="${esc(a)}">${esc(a)}</button>`).join('')}</div>
     <h2>Lo que debo recordar</h2><form class="pedir" data-f="regla" style="margin:14px 0;max-width:640px"><input id="regla" aria-label="Algo que el DJ debe recordar" placeholder="Casi nunca me pongas reguetón" maxlength="200" autocomplete="off"><button class="azul">Anotar</button></form>
     <ul class="reglas">${D.reglas.map(r => `<li><span>${esc(r.texto)}</span><button type="button" data-a="olvidar" data-i="${r.id}" aria-label="Olvidar: ${esc(r.texto)}">Olvidar</button></li>`).join('')}</ul>
     <div class="fila" style="margin-top:32px"><button class="linea" type="button" data-a="salir">Cerrar sesión aquí</button><button class="linea" type="button" data-a="salir" data-k="todas">Cerrar en todos los aparatos</button></div></section>`; },
 };
-const SECC = { dj: 'DJ', listas: 'Listas', gustos: 'Gustos' };
-const ruta = () => VISTAS[location.hash.slice(1)] ? location.hash.slice(1) : 'dj';
+const SECC = { dj: 'DJ', reunion: 'Reunión', listas: 'Listas', gustos: 'Gustos' };
+const ruta = () => { const k = location.hash.slice(1); return Object.hasOwn(VISTAS, k) && (k !== 'reunion' || listaViva()) ? k : 'dj'; };
+const sonadas = cs => `<ol>${cs.map(c => `<li class="can">${cara(c.v)}<div><b>${esc(c.t)}</b><small>${esc(c.a)}${c.por ? ` <i>La sugirió ${esc(c.por)}</i>` : ''}</small></div></li>`).join('')}</ol>`;
+const historial = () => { const h = D.reuniones.filter(r => !r.viva); return h.length ? `<h2 style="margin-top:44px">Reuniones</h2><p class="nota">Lo que sonó en cada una.</p>${h.map(r => `<details data-l="r${r.id}" ${abierta === 'r' + r.id ? 'open' : ''}><summary><h2>${esc(r.nombre)}</h2><span>${cuando(r.empezo)}, ${r.canciones.length === 1 ? '1 canción' : r.canciones.length + ' canciones'}</span></summary>${sonadas(r.canciones)}</details>`).join('')}` : ''; };
+const botonTerminar = () => `<button type="button" class="linea" data-a="terminar">${terminando ? 'Toca otra vez para terminar' : 'Terminar reunión'}</button>`;
+
+// La parte de arriba de la reunión. El video vive fuera de lo que se repinta, para que no se corte la canción.
+let ahoraHtml = '';
+function pintarReunion() {
+  $('#reunion').hidden = !R; document.body.classList.toggle('en-reunion', !!R);
+  if (!R) return;
+  const l = listaViva() || D.listas.find(x => x.id === R.lista), c = l?.canciones.find(x => x.v === R.video) || R.cancion, sigue = l && enCola(l, l.canciones.find(x => x.v === R.video)?.p ?? R.p).find(x => x.ok);
+  const dicho = R.vacia ? 'Me quedé sin discos. Sugieran algo y sigo de una.' : c?.por ? `Esta la pidió ${c.por}. Los reclamos, por esa ventanilla.` : COMENTOS[numero(R.video) % COMENTOS.length];
+  const html = `<h1>${R.vacia ? 'Se acabó la cola' : esc(c?.t || 'Prendiendo los parlantes')}</h1>${c && !R.vacia ? `<p class="dicho">${esc(c.a)}</p>` : ''}<p class="dicho">${esc(dicho)}</p>${sigue && !R.vacia ? `<p class="nota">Sigue: <b>${esc(sigue.t)}</b>, de ${esc(sigue.a)}</p>` : ''}
+    <div class="fila">${R.vacia ? '' : `<button class="azul" type="button" data-a="pausar">${R.pausa ? 'Seguir' : 'Pausar'}</button><button type="button" data-a="saltar">Siguiente</button>`}${botonTerminar()}</div>`;
+  if (html !== ahoraHtml) { const f = document.activeElement?.closest?.('#ahora') && document.activeElement.dataset.a; $('#ahora').innerHTML = ahoraHtml = html; if (f) $(`#ahora [data-a="${f}"]`)?.focus(); }
+}
+function poner(c) { Object.assign(R, { video: c.v, p: c.p, cancion: c, vacia: false, pausa: false }); Reproductor.poner(c.v); pintar(); }
+// Pasa a la que sigue según la cola más nueva, por si acaba de entrar una sugerencia.
+async function avanzar() {
+  if (!R || moviendo) return;
+  moviendo = true;
+  try { D = await Promise.race([pedirAlServidor('datos'), new Promise((_, no) => setTimeout(() => no(new Error()), 4000))]); } catch { /* se sigue con lo último que se supo */ }
+  moviendo = false;
+  if (!R || !D) return;
+  const l = D.listas.find(x => x.id === R.lista), yo = l?.canciones.find(c => c.v === R.video);
+  const c = l && enCola(l, yo?.p ?? R.p).find(x => x.ok);
+  if (c) return poner(c);
+  R.p = yo?.p ?? R.p; R.vacia = true; Reproductor.parar(); pintar();
+}
+async function anotar() {
+  if (!R || R.vacia || R.anotada === R.video) return;
+  const v = R.anotada = R.video;
+  try { await pedirAlServidor('suena', { reunion: R.id, video: v, aparato: APARATO }); if (R) { R.mia = true; cargar(); } } catch (e) { if (R?.anotada === v) R.anotada = null; avisar(e.message); } // se reintenta al refrescar
+}
+const AVISOS = {
+  suena: v => { if (!R || (v && v !== R.video)) return; R.fallas = 0; anotar(); },
+  pausa: si => { if (R && R.pausa !== si) { R.pausa = si; pintarReunion(); } },
+  termina: v => { if (R && (!v || v === R.video)) avanzar(); },
+  bloqueado: () => { if (R) { R.pausa = true; pintarReunion(); avisar('El navegador no dejó arrancar solo. Toca Seguir.'); } },
+  falla: async n => {
+    if (!R || R.vacia) return;
+    R.fallas = (R.fallas || 0) + 1;
+    if (n === 153 || R.fallas > 4) { R.pausa = true; pintarReunion(); return avisar(`YouTube no dejó sonar las canciones aquí (error ${n}).`); }
+    avisar(`"${R.cancion.t}" no quiso sonar aquí. Pongo la que sigue.`);
+    if ([100, 101, 150].includes(n)) { const c = D.listas.find(l => l.id === R.lista)?.canciones.find(x => x.v === R.video); if (c) c.ok = false; await pedirAlServidor('suena', { reunion: R.id, video: R.video, falla: true }).catch(() => {}); }
+    avanzar();
+  },
+};
+// Después de cada refresco: ¿otra pestaña tomó la música?, ¿sacaron la que suena?, ¿llegó algo nuevo a una cola vacía?
+function revisar() {
+  if (!R || moviendo) return;
+  const v = viva(), l = D.listas.find(x => x.id === R.lista);
+  if (!v || v.id !== R.id || (R.mia && v.aparato !== APARATO)) { callar(); return avisar(v ? 'La música siguió en otra pestaña.' : 'La reunión terminó.'); }
+  if (R.vacia ? enCola(l, R.p).some(c => c.ok) : !l.canciones.some(c => c.v === R.video)) return avanzar();
+  if (!R.pausa) anotar();
+}
+let despierta = null;
+const noDormir = async () => { try { if (R && !document.hidden) despierta = await navigator.wakeLock.request('screen'); } catch { /* el navegador no lo permite */ } };
+function callar() { R = null; ahoraHtml = ''; Reproductor.parar(); despierta?.release().catch(() => {}); despierta = null; pintar(); }
+async function arrancar(lista, reunion) {
+  if (R || moviendo) return;
+  moviendo = true; R = { lista, id: reunion }; location.hash = 'reunion'; pintar(); scrollTo(0, 0); // el video tiene que estar a la vista antes de sonar
+  try {
+    await Promise.all([Reproductor.abrir(AVISOS), reunion || pedirAlServidor('reunion', { lista, aparato: APARATO }).then(r => { R.id = r.id; })]);
+    D = await pedirAlServidor('datos');
+    const l = D.listas.find(x => x.id === lista), c = enCola(l, l.va - 1).find(x => x.ok);
+    if (!c) throw new Error('Ninguna canción de esta lista deja sonar aquí. Prueba con otra lista.');
+    moviendo = false; noDormir(); poner(c); cargar();
+  } catch (e) { moviendo = false; const id = R?.id; callar(); if (id && !reunion) pedirAlServidor('terminar', { reunion: id }).catch(() => {}); avisar(e.message); cargar(); }
+}
 
 // Lo que ve un invitado
 const lineas = (cs, clase = '') => `<ol>${cs.map(c => `<li class="can ${clase}">${cara(c.v)}<div><b>${esc(c.t)}</b><small>${esc(c.a)}</small></div></li>`).join('')}</ol>`;
@@ -98,7 +184,7 @@ function pintarInvitado() {
     <p class="dicho" role="status">${esc(!V.yo ? 'Hola, soy el DJ. Dime tu nombre y sugiéreme una canción, a ver si pasa la prueba.' : pensando ? 'Déjame oírla un segundo…' : ultima ? ultima.razon : `Hola, ${V.yo}. Sugiere algo y te digo si va con el ambiente.`)}</p>
     ${V.yo ? `<form class="pedir" data-f="sugerir"><input id="sugerencia" aria-label="Canción que sugieres" placeholder="Canción y artista" maxlength="120" autocomplete="off" enterkeyhint="send"><button class="fuerte" ${pensando || mandando || !V.quedan ? 'disabled' : ''}>Sugerir</button></form><p class="nota" style="color:inherit">${V.quedan ? `Te ${V.quedan === 1 ? 'queda 1 sugerencia' : `quedan ${V.quedan} sugerencias`} hoy.` : 'Ya usaste tus 5 de hoy. Deja algo para los demás.'}</p>`
       : '<form class="pedir" data-f="unirme"><input id="nombre" aria-label="Tu nombre" placeholder="Tu nombre" maxlength="30" autocomplete="given-name"><button class="fuerte">Entrar</button></form><p class="nota" style="color:inherit">Quien hizo la lista verá tu nombre y lo que sugieras. Tus sugerencias, sin tu nombre, las lee una IA de Google.</p>'}</div></section>
-    <section class="banda dos"><div>${V.suena ? `<h2>Está sonando</h2>${lineas([V.suena])}<br>` : ''}<h2>Lo que sigue</h2>${V.siguen.length ? `${lineas(V.siguen)}<p class="nota" style="margin:12px 0 30px">El resto es sorpresa.</p>` : '<p class="nota" style="margin:8px 0 30px">No queda nada en la cola. Buen momento para sugerir.</p>'}${V.sonaron.length ? `<h2>Ya sonaron</h2>${lineas(V.sonaron.slice().reverse(), 'sono')}` : ''}</div>
+    <section class="banda dos"><div>${V.suena ? `<h2>${V.vivo ? 'Sonando en vivo' : 'Está sonando'}</h2>${lineas([V.suena])}<br>` : ''}<h2>Lo que sigue</h2>${V.siguen.length ? `${lineas(V.siguen)}<p class="nota" style="margin:12px 0 30px">El resto es sorpresa.</p>` : '<p class="nota" style="margin:8px 0 30px">No queda nada en la cola. Buen momento para sugerir.</p>'}${V.sonaron.length ? `<h2>Ya sonaron</h2>${lineas(V.sonaron.slice().reverse(), 'sono')}` : ''}</div>
     <div>${V.yo ? `<h2>Tus sugerencias</h2><ul>${V.mias.map(s => sugerencia(s)).join('') || '<li class="nota" style="padding:12px 0">Aún no has sugerido nada. El DJ está esperando.</li>'}</ul>` : ''}</div></section>`;
   const c = id && $('#' + id); if (c) { c.value = val; if (foco) c.focus(); }
 }
@@ -106,16 +192,17 @@ async function cargarInvitado() {
   clearTimeout(reloj); let fin = false;
   try { V = await pedirAlServidor('fiesta', { codigo }); fallo = ''; } catch (e) { fin = e.fin; if (fin && pase) { pase = ''; try { localStorage.removeItem(cajon); } catch { /* nada guardado */ } return cargarInvitado(); } fallo = e.message; if (V) avisar(fallo); }
   pintar();
-  if (!fin && !document.hidden) reloj = setTimeout(cargarInvitado, V?.mias?.some(s => s.d === 'pensando') ? 2500 : 20000);
+  if (!fin && !document.hidden) reloj = setTimeout(cargarInvitado, V?.mias?.some(s => s.d === 'pensando') ? 2500 : V?.vivo ? 10000 : 20000);
 }
 
 function pintar() {
   if (codigo) return pintarInvitado();
   const v = ruta(), foco = document.activeElement?.id, campo = $('.pedir input'), val = campo?.value, id = campo?.id;
-  const [luz1, luz2] = color(D?.listas[0]?.canciones[0]?.v), raiz = document.documentElement.style;
+  const [luz1, luz2] = color(R?.video || D?.listas[0]?.canciones[0]?.v), raiz = document.documentElement.style;
   raiz.setProperty('--luz1', luz1); raiz.setProperty('--luz2', luz2);
+  pintarReunion();
   $('#nav').hidden = !D;
-  $('#nav').innerHTML = Object.entries(SECC).map(([k, n]) => `<button type="button" data-a="ir" data-k="${k}" ${k === v ? 'aria-current="page"' : ''}>${n}</button>`).join('');
+  $('#nav').innerHTML = Object.entries(SECC).filter(([k]) => k !== 'reunion' || listaViva()).map(([k, n]) => `<button type="button" data-a="ir" data-k="${k}" ${k === v ? 'aria-current="page"' : ''}>${n}</button>`).join('');
   if (!llave) $('#vista').innerHTML = `<section class="escena entrar"><div>${ondas()}</div><div class="dice"><h1>Tu DJ de confianza</h1><p class="dicho">Le dices el plan, arma la lista con tus gustos y la deja lista en tu YouTube Music.</p>${fallo ? `<p role="alert"><b>${esc(fallo)}</b></p>` : ''}<div class="fila"><button class="fuerte" type="button" data-a="entrar">Entrar con YouTube</button></div><p class="nota" style="color:inherit">Por ahora solo puede entrar la cuenta dueña de este DJ.</p></div></section>`;
   else if (!D) $('#vista').innerHTML = `<section class="escena entrar"><div>${ondas('', !fallo)}</div><div class="dice"><h1>${fallo ? 'No pude cargar tu música' : 'Conectando los parlantes'}</h1>${fallo ? `<p>${esc(fallo)}</p><div class="fila"><button class="fuerte" type="button" data-a="recargar">Intentar otra vez</button></div>` : ''}</div></section>`;
   else {
@@ -130,10 +217,12 @@ async function cargar() {
   if (codigo) return cargarInvitado();
   clearTimeout(reloj);
   if (!llave) return pintar();
+  if (moviendo) { reloj = setTimeout(cargar, 1000); return; }
   try { D = await pedirAlServidor('datos'); fallo = ''; } catch (e) { fallo = e.message; if (D) avisar(fallo); }
-  pintar();
-  if (!llave || !D || document.hidden) return;
+  pintar(); if (D && !fallo) revisar();
+  if (!llave || !D || (document.hidden && !R)) return;
   if (D.listas.some(l => l.estado === 'armando' || l.sugerencias.some(s => s.d === 'pensando'))) reloj = setTimeout(cargar, 3000);
+  else if (viva()) reloj = setTimeout(cargar, 8000);
   else if (D.listas.some(l => l.codigo)) reloj = setTimeout(cargar, 20000);
 }
 async function hacer(ruta, cuerpo, bien) { try { await pedirAlServidor(ruta, cuerpo); if (bien) avisar(bien); } catch (e) { avisar(e.message); await cargar(); return false; } await cargar(); return true; }
@@ -158,13 +247,21 @@ const ACC = {
     try { await navigator.clipboard.writeText(url); avisar('Enlace copiado'); } catch { prompt('Copia el enlace:', url); }
   },
   anular: d => { if (anulando !== +d.i) { anulando = +d.i; pintar(); setTimeout(() => { if (anulando) { anulando = 0; pintar(); } }, 5000); return; } anulando = 0; return hacer('enlace', { lista: +d.i, anular: true }, 'Enlace anulado. Nadie más puede entrar con él'); },
+  reunir: d => arrancar(+d.i), seguir: () => { const v = viva(); if (v) arrancar(v.lista, v.id); },
+  pausar: () => Reproductor.pausar(!R.pausa), saltar: () => avanzar(),
+  mover: (d, b) => { b.disabled = true; return hacer('mover', { lista: +d.l, video: d.v }, 'Listo, esa es la que sigue'); },
+  terminar: async () => {
+    if (!terminando) { terminando = setTimeout(() => { terminando = 0; pintar(); }, 5000); return pintar(); }
+    clearTimeout(terminando); terminando = 0; const id = R?.id || viva()?.id; if (R) callar();
+    if (await hacer('terminar', { reunion: id }, 'Reunión guardada en Listas')) ir('listas');
+  },
   va: d => hacer('va', { lista: +d.l, posicion: +d.p }),
   decidir: (d, b) => { b.disabled = true; return hacer('decidir', { id: +d.i, poner: !!d.n }, d.n ? 'Listo, entró a la lista' : 'Listo, salió de la lista'); },
   olvidar: d => hacer('olvidar', { id: +d.i }, 'Olvidado'),
   parecida: d => { const l = D.listas.find(x => x.id == d.i); ir('dj'); pedir(`Una lista parecida a "${l.nombre}" (${l.pedido}), pero con canciones distintas`.slice(0, 500)); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) ACC[b.dataset.a](b.dataset, b); });
-document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('details[data-l]')) { if (d.open) abierta = +d.dataset.l; else if (abierta === +d.dataset.l) abierta = null; } }, true);
+document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('details[data-l]')) { const k = d.dataset.l[0] === 'r' ? d.dataset.l : +d.dataset.l; if (d.open) abierta = k; else if (abierta === k) abierta = null; } }, true);
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target.dataset.f, i = e.target.querySelector('input'), t = i.value.trim();
   if (!t) return i.focus();
@@ -177,6 +274,7 @@ document.addEventListener('submit', async e => {
   i.value = ''; if (!await hacer('regla', { texto: t }, 'Anotado') && $('#regla')) $('#regla').value = t;
 });
 addEventListener('hashchange', () => { if (codigo || location.hash.startsWith('#lista=')) return location.reload(); pintar(); scrollTo(0, 0); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) clearTimeout(reloj); else if (D || V) cargar(); });
+addEventListener('beforeunload', e => { if (R) e.preventDefault(); }); // para no cortar la fiesta por accidente
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (!R) clearTimeout(reloj); } else { noDormir(); if (D || V) cargar(); } });
 pintar(); cargar();
 }
