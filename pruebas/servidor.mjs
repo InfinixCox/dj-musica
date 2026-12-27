@@ -1,7 +1,7 @@
 // Prueba el servidor con una base de datos y un Google simulados. No toca ninguna cuenta real.
 import { PGlite } from '@electric-sql/pglite'; import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { spawn } from 'child_process'; import http from 'http'; import fs from 'fs'; import assert from 'assert';
-const db = new PGlite(); await db.exec('create schema compras; create table compras.secreta(x int);' + fs.readFileSync('base-de-datos/1-esquema.sql', 'utf8') + fs.readFileSync('base-de-datos/2-listas.sql', 'utf8') + fs.readFileSync('base-de-datos/3-ia.sql', 'utf8') + fs.readFileSync('base-de-datos/4-pagina.sql', 'utf8') + fs.readFileSync('base-de-datos/5-invitados.sql', 'utf8') + fs.readFileSync('base-de-datos/6-reuniones.sql', 'utf8') + 'create schema realtime; create table realtime.avisos (id serial, tema text, publico boolean); create function realtime.send(p jsonb, e text, t text, privado boolean) returns void language sql as $$ insert into realtime.avisos (tema, publico) values (t, not privado) $$;' + fs.readFileSync('base-de-datos/7-en-vivo.sql', 'utf8') + "insert into dj.reglas (texto) values ('Nada de Morat');");
+const db = new PGlite(); await db.exec('create schema compras; create table compras.secreta(x int);' + fs.readFileSync('base-de-datos/1-esquema.sql', 'utf8') + fs.readFileSync('base-de-datos/2-listas.sql', 'utf8') + fs.readFileSync('base-de-datos/3-ia.sql', 'utf8') + fs.readFileSync('base-de-datos/4-pagina.sql', 'utf8') + fs.readFileSync('base-de-datos/5-invitados.sql', 'utf8') + fs.readFileSync('base-de-datos/6-reuniones.sql', 'utf8') + 'create schema realtime; create table realtime.avisos (id serial, tema text, publico boolean); create function realtime.send(p jsonb, e text, t text, privado boolean) returns void language sql as $$ insert into realtime.avisos (tema, publico) values (t, not privado) $$;' + fs.readFileSync('base-de-datos/7-en-vivo.sql', 'utf8') + fs.readFileSync('base-de-datos/8-borrar.sql', 'utf8') + "insert into dj.reglas (texto) values ('Nada de Morat');");
 await db.exec(`insert into dj.listas (nombre) values ('Prueba'); insert into dj.lista_canciones (lista_id, posicion, video_id, titulo, canal) values (1,1,'a','A','X'),(1,2,'borrado','B','X'),(1,3,'corte','C','X'),(1,4,'d','D','X');
   insert into dj.listas (id, nombre, playlist_id, terminada_en) overriding system value values (-5, 'Fiesta', 'PL1', now());
   insert into dj.lista_canciones (lista_id, posicion, video_id, titulo, canal, estado, nueva) select -5, n, substr('mndop', n, 1), 'S' || n, 'X', 'agregada', true from generate_series(1, 5) n`);
@@ -14,7 +14,7 @@ http.createServer((q, r) => {
     j({ status: 'completed', steps: [{ type: 'thought' }, { type: 'model_output', content: [{ type: 'text', text: JSON.stringify({ nombre: 'Rumba', comentario: 'Ja', canciones: [{ n: 2, titulo: '', artista: '' }, { n: 2, titulo: '', artista: '' }, { n: 99, titulo: '', artista: '' }, { n: 0, titulo: 'Canción Buena', artista: 'Alguien' }, { n: 0, titulo: 'Inventada', artista: 'Nadie' }] }) }] }] }); }); return; }
   assert.equal(q.headers.authorization, 'Bearer acc');
   if (u.pathname === '/yt/channels') return j({ items: [{ id: canal, snippet: { title: 'Prueba' } }] });
-  if (q.method === 'DELETE') { borradas.push(u.searchParams.get('id')); r.writeHead(204); return r.end(); }
+  if (q.method === 'DELETE') { borradas.push(u.searchParams.get('id')); if (u.pathname === '/yt/playlists') return j({ error: { errors: [{ reason: 'playlistNotFound' }] } }, 404); r.writeHead(204); return r.end(); }
   if (u.pathname === '/yt/playlistItems' && q.method === 'GET') return j({ items: [{ id: 'item-' + u.searchParams.get('videoId') }] });
   if (q.method === 'POST') { let b = ''; q.on('data', d => b += d).on('end', () => {
     b = JSON.parse(b); if (u.pathname === '/yt/playlists') { creadas++; assert.equal(b.status.privacyStatus, 'private'); return j({ id: 'PL1' }); }
@@ -53,7 +53,7 @@ try {
   const lista = async () => { for (;;) { const l = (await yo('datos')).listas[0]; if (l.estado !== 'armando') return l; await new Promise(r => setTimeout(r, 200)); } };
   agregadas = []; assert.deepEqual(await yo('pedir', { pedido: 'rumba' }), { id: 2 }); let l = await lista(); assert.equal(l.estado, 'lista', l.error); assert.equal(l.nombre, 'Rumba');
   assert.deepEqual(agregadas, ['c', 'nueva1'], 'sin repetidas, sin números falsos y sin canciones inventadas'); assert.notEqual(preguntas[0].model, preguntas[1].model);
-  for (const x of ['datos', 'pedir', 'reintentar', 'voto', 'regla', 'olvidar', 'salir', 'listas', 'gustos', 'enlace', 'va', 'decidir', 'fiesta', 'unirme', 'sugerir', 'reunion', 'suena', 'mover', 'terminar']) assert.equal((await f(x, x === 'datos' ? {} : { method: 'POST', body: '{"nombre":"x"}' })).status, 401, x);
+  for (const x of ['datos', 'pedir', 'reintentar', 'voto', 'regla', 'olvidar', 'salir', 'listas', 'gustos', 'enlace', 'va', 'decidir', 'fiesta', 'unirme', 'sugerir', 'reunion', 'suena', 'mover', 'terminar', 'borrar']) assert.equal((await f(x, x === 'datos' ? {} : { method: 'POST', body: '{"nombre":"x"}' })).status, 401, x);
   await yo('voto', { lista: 2, video: 'c', voto: -1 }); assert.deepEqual(borradas, ['item-c']); assert.deepEqual((await lista()).canciones.map(c => c.v), ['nueva1']);
   await yo('voto', { lista: 2, video: 'nueva1', voto: 1 }); assert.equal((await lista()).canciones[0].voto, 1);
   const regla = await yo('regla', { texto: 'Más bolero' }); await yo('pedir', { pedido: 'otra' }); l = await lista(); const p3 = preguntas.at(-1).input;
@@ -78,7 +78,7 @@ try {
   assert.ok((await yo('datos')).listas.find(l => l.id == 1).canciones.some(c => c.v === 'nueva1' && c.por === 'Ana <b>'));
   await yo('decidir', { id: sg[0].id, poner: true }); assert.ok(agregadas.includes('floja1'), 'el dueño puede poner la que el DJ no quiso');
   await sug('mala', ana); assert.ok(preguntas.at(-1).input.includes('El dueño te corrigió: sí puso Floja') && !JSON.stringify(preguntas).includes('Ana'), 'aprende y no manda nombres'); await sug('mala', ana); await sug('mala', ana); assert.equal(await sug('mala', ana), 429, 'cinco al día');
-  for (const q of ['datos', 'pedir', 'voto', 'regla', 'decidir', 'enlace', 'salir', 'reunion', 'suena', 'mover', 'terminar']) for (const h of ['Invitado ', 'Bearer ']) assert.equal((await f(q, { method: q === 'datos' ? 'GET' : 'POST', headers: { authorization: h + beto }, ...(q !== 'datos' && { body: '{}' }) })).status, 401, 'un invitado no puede ' + q);
+  for (const q of ['datos', 'pedir', 'voto', 'regla', 'decidir', 'enlace', 'salir', 'reunion', 'suena', 'mover', 'terminar', 'borrar']) for (const h of ['Invitado ', 'Bearer ']) assert.equal((await f(q, { method: q === 'datos' ? 'GET' : 'POST', headers: { authorization: h + beto }, ...(q !== 'datos' && { body: '{}' }) })).status, 401, 'un invitado no puede ' + q);
   // Reunión, con una lista de cinco canciones: la 'd' no se deja oír fuera de YouTube
   const dana = (await gj('unirme', { codigo: (await yo('enlace', { lista: -5 })).codigo, nombre: 'Dana' })).llave;
   const cola = async () => (await yo('datos')).listas.find(l => l.id === -5).canciones.map(c => c.v).join();
@@ -91,7 +91,13 @@ try {
   await yo('mover', { lista: -5, video: 'p' }); assert.ok((await cola()).startsWith('m,p,n,d,nueva1')); assert.ok((await yo('mover', { lista: -5, video: 'm' })).error);
   await suena('n', { falla: true }); await suena('nueva1'); D = await yo('datos'); assert.deepEqual(D.reuniones[0].canciones.map(c => [c.v, c.por]), [['m', ''], ['nueva1', 'Dana']]);
   v = await gj('fiesta', {}, dana); assert.deepEqual([v.sonaron.map(c => c.v), v.suena.v], [['m'], 'nueva1'], 'solo lo que de verdad sonó');
+  await yo('mover', { lista: -5, video: 'm' }); assert.ok(/nueva1,m,/.test(await cola()), 'repite una que ya sonó: ' + await cola()); assert.ok((await yo('mover', { lista: -5, video: 'nueva1' })).error, 'la que suena no se mueve');
+  assert.ok((await yo('borrar', { lista: -5 })).error, 'no borra la que está sonando'); await yo('borrar', { reunion: 'todas' }); assert.equal((await yo('datos')).reuniones.length, 1, 'ni el historial de la reunión en curso');
   await yo('terminar', { reunion: reu }); assert.ok((await suena('o')).error); D = await yo('datos'); assert.deepEqual([D.reuniones[0].viva, D.reuniones[0].canciones.length], [false, 2]); assert.equal((await gj('fiesta', {}, dana)).vivo, false);
+  borradas = []; assert.deepEqual(await yo('borrar', { lista: -5 }), { bien: true }, 'aunque ya no esté en YouTube'); assert.deepEqual(borradas, ['PL1']); assert.equal((await g('fiesta', {}, dana)).status, 401, 'el enlace muere con la lista');
+  D = await yo('datos'); assert.ok(!D.listas.some(l => l.id === -5)); assert.deepEqual([D.reuniones[0].nombre, D.reuniones[0].canciones.length], ['Fiesta', 2], 'el historial queda');
+  for (const [q, o] of [['borrar', { lista: -5 }], ['enlace', { lista: -5 }], ['reunion', { lista: -5, aparato: 'pc' }]]) assert.ok((await yo(q, o)).error, 'una lista borrada no vuelve con ' + q);
+  await yo('borrar', { reunion: reu }); assert.equal((await yo('datos')).reuniones.length, 0);
   await yo('enlace', { lista: 1, anular: true }); assert.equal((await g('fiesta', {}, beto)).status, 401); assert.equal((await g('fiesta', { codigo })).status, 401); assert.equal(await sug('buena', beto), 401); assert.equal((await g('unirme', { codigo, nombre: 'Z' })).status, 401);
   assert.notEqual((await yo('enlace', { lista: 1 })).codigo, codigo); assert.equal((await g('fiesta', {}, beto)).status, 401, 'un enlace nuevo no revive a los de antes');
   await yo('salir', {}); assert.equal((await f('datos', { headers: { authorization: 'Bearer ' + llave } })).status, 401, 'al salir la llave deja de servir');

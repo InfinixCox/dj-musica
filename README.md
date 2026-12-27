@@ -9,9 +9,9 @@ Un DJ con inteligencia artificial y algo de humor. Le dices el plan ("salsa viej
 - Lee tus canciones con "me gusta" de YouTube y escoge entre ellas. Puede proponer hasta 5 nuevas por lista.
 - Crea la lista, privada, en tu cuenta. La oyes en la app de YouTube Music, así que suena en segundo plano como siempre.
 - Aprende: con un pulgar arriba busca más de ese estilo, con uno abajo saca la canción y no la vuelve a poner. También le puedes anotar reglas.
-- Guarda todas las listas que te ha hecho.
+- Guarda todas las listas que te ha hecho. Cuando ya no quieras una, la borras desde la página y también sale de YouTube Music.
 - Un enlace por lista para tus invitados: sugieren canciones, el DJ aprueba, rechaza o propone otra, y tú puedes cambiar lo que decidió.
-- **Modo reunión**, para el computador conectado al parlante: la música suena en la página con el reproductor oficial de YouTube. El DJ sabe qué sonó y qué falta, mete las sugerencias aprobadas entre las que siguen y guarda el historial.
+- **Modo reunión**, para el computador conectado al parlante: la música suena en la página con el reproductor oficial de YouTube. El DJ sabe qué sonó y qué falta, mete las sugerencias aprobadas entre las que siguen y guarda el historial. Puedes volver a la anterior, repetir una que ya sonó o quitar la que está sonando. El historial se borra aparte.
 
 ## Cómo está hecho
 

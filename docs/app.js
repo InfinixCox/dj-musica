@@ -71,9 +71,17 @@ const direccion = l => `${location.origin}${location.pathname}#lista=${l.codigo}
 const invitados = l => l.codigo ? `<div class="cab"><h2>Lo que sugirieron</h2><button class="linea" type="button" data-a="compartir" data-i="${l.id}">Compartir enlace</button></div>
     <p class="nota">${viva()?.lista === l.id ? 'Las que aprueba el DJ entran después de la que sigue. Tus invitados ven en vivo lo que suena.' : 'Toca la carátula de la canción que va sonando y tus invitados verán lo que ya pasó y las 3 que siguen. En una reunión se marca sola.'}</p>
     <ul>${l.sugerencias.map(s => sugerencia(s, true)).join('') || '<li style="padding:14px 0">Nadie ha sugerido nada todavía.</li>'}</ul>
-    <p style="margin-top:18px"><button type="button" data-a="anular" data-i="${l.id}">${anulando === l.id ? 'Toca otra vez para anularlo' : 'Anular enlace'}</button></p>`
+    <p style="margin-top:18px"><button type="button" data-a="anular" data-i="${l.id}">${seguro === 'enlace' + l.id ? 'Toca otra vez para anularlo' : 'Anular enlace'}</button></p>`
   : `<h2>Invita a tus amigos</h2><p class="nota" style="margin:8px 0 16px">Con un enlace podrán sugerir canciones para esta lista. El DJ decide si van y tú puedes cambiarlo.</p><button class="azul" type="button" data-a="invitar" data-i="${l.id}">Crear enlace para invitados</button>${l.sugerencias.length ? `<ul style="margin-top:14px">${l.sugerencias.map(s => sugerencia(s, true)).join('')}</ul>` : ''}`;
-let anulando = 0;
+// Lo que no se puede deshacer pide dos toques. "seguro" es lo que espera el segundo.
+let seguro = '', seguroT;
+function confirmado(k) {
+  clearTimeout(seguroT);
+  if (seguro === k) { seguro = ''; return true; }
+  seguro = k; pintar(); seguroT = setTimeout(() => { seguro = ''; pintar(); }, 5000);
+}
+const botonBorrar = l => viva()?.lista === l.id ? '' : `<button type="button" data-a="borrarLista" data-i="${l.id}">${seguro === 'lista' + l.id ? 'Toca otra vez para borrarla' : 'Borrar lista'}</button>`;
+const botonOlvidar = (k, t) => `<button type="button" data-a="borrarHistorial" data-i="${k}">${seguro === 'historial' + k ? 'Toca otra vez para borrar' : t}</button>`;
 const cuando = f => new Date(f).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
 const nombre = l => esc(l.nombre || l.pedido);
 
@@ -81,22 +89,23 @@ const botonReunion = l => viva()?.lista === l.id ? '<button class="fuerte" type=
 
 function actual(l) {
   if (!l) return '<h2>Tu primera lista sale de aquí</h2><p class="nota">Pídele algo al DJ y la verás en este lugar.</p>';
-  if (l.estado === 'fallo') return `<h2>${nombre(l)}</h2><p style="margin:10px 0 16px">${esc(l.error || 'Me enredé a mitad de camino.')}</p><div class="fila">${/vuelve a entrar/i.test(l.error) ? '<button class="fuerte" type="button" data-a="entrar">Volver a conectar YouTube</button>' : `<button class="fuerte" type="button" data-a="reintentar" data-i="${l.id}">Intentar otra vez</button>`}</div>${canciones(l)}`;
+  if (l.estado === 'fallo') return `<h2>${nombre(l)}</h2><p style="margin:10px 0 16px">${esc(l.error || 'Me enredé a mitad de camino.')}</p><div class="fila">${/vuelve a entrar/i.test(l.error) ? '<button class="fuerte" type="button" data-a="entrar">Volver a conectar YouTube</button>' : `<button class="fuerte" type="button" data-a="reintentar" data-i="${l.id}">Intentar otra vez</button>`}${botonBorrar(l)}</div>${canciones(l)}`;
   if (l.estado === 'armando') { const n = l.canciones.length, van = l.canciones.filter(c => c.e === 'agregada').length; return `<h2>${nombre(l)}</h2><p class="nota" role="status">${n ? `Pasándola a YouTube Music: ${van} de ${n}.` : 'Escogiendo las canciones. Puede tardar un minuto; si quieres, cierra la página y vuelve luego.'}</p>${n ? canciones(l) : ''}`; }
-  return `<div class="dos"><div><div class="cab"><h2>${nombre(l)}</h2><div class="fila">${botonReunion(l)}<a class="boton azul" href="${enlace(l)}" target="_blank" rel="noopener">Oír en YouTube Music</a></div></div><p class="nota">Pediste: ${esc(l.pedido)}</p>${canciones(l)}</div><div>${invitados(l)}</div></div>`;
+  return `<div class="dos"><div><div class="cab"><h2>${nombre(l)}</h2><div class="fila">${botonReunion(l)}<a class="boton azul" href="${enlace(l)}" target="_blank" rel="noopener">Oír en YouTube Music</a>${botonBorrar(l)}</div></div><p class="nota">Pediste: ${esc(l.pedido)}</p>${canciones(l)}</div><div>${invitados(l)}</div></div>`;
 }
 const VISTAS = {
   dj: () => { const l = D.listas[0], arma = l?.estado === 'armando'; return `<section class="escena"><div>${ondas(l?.canciones[0]?.v, arma)}</div><div class="dice"><h1>¿Qué ponemos hoy?</h1><p class="dicho">${esc(arma ? (l.comentario || 'Déjame buscar en la maleta de los discos…') : l?.comentario || saludo)}</p>
     <form class="pedir" data-f="pedir"><input id="pedido" aria-label="Qué quieres oír" placeholder="Salsa para cocinar" maxlength="500" autocomplete="off" enterkeyhint="send"><button class="fuerte" ${arma || enviando ? 'disabled' : ''}>Pedir</button></form>
     <div class="fila">${IDEAS.map(t => `<button type="button" data-a="idea" data-k="${t}">${t}</button>`).join('')}</div></div></section>
     <section class="banda">${actual(l)}</section>`; },
-  listas: () => `<section class="sala"><h1>Tus listas</h1><p class="dicho" style="margin-top:10px">Todo lo que te ha armado el DJ.</p></section><section class="banda">${D.listas.filter(l => l.estado === 'lista').map(l => `<details data-l="${l.id}" ${abierta === l.id ? 'open' : ''}><summary><h2>${nombre(l)}</h2><span>${cuando(l.creada_en)}, ${l.canciones.length} canciones</span></summary><p class="nota">${esc(l.comentario || l.pedido)}</p><div class="fila">${botonReunion(l)}<a class="boton azul" href="${enlace(l)}" target="_blank" rel="noopener">Oír en YouTube Music</a><button type="button" data-a="parecida" data-i="${l.id}">Pedir otra parecida</button></div><div class="dos"><div>${canciones(l)}</div><div>${invitados(l)}</div></div></details>`).join('') || '<p>Todavía no hay listas.</p>'}${historial()}</section>`,
+  listas: () => `<section class="sala"><h1>Tus listas</h1><p class="dicho" style="margin-top:10px">Todo lo que te ha armado el DJ.</p></section><section class="banda">${D.listas.filter(l => l.estado === 'lista').map(l => `<details data-l="${l.id}" ${abierta === l.id ? 'open' : ''}><summary><h2>${nombre(l)}</h2><span>${cuando(l.creada_en)}, ${l.canciones.length} canciones</span></summary><p class="nota">${esc(l.comentario || l.pedido)}</p><div class="fila">${botonReunion(l)}<a class="boton azul" href="${enlace(l)}" target="_blank" rel="noopener">Oír en YouTube Music</a><button type="button" data-a="parecida" data-i="${l.id}">Pedir otra parecida</button>${botonBorrar(l)}</div><div class="dos"><div>${canciones(l)}</div><div>${invitados(l)}</div></div></details>`).join('') || '<p>Todavía no hay listas.</p>'}${historial()}</section>`,
   reunion: () => {
     const v = viva(), l = listaViva(); if (!l) return '';
-    const cola = enCola(l, l.va), primera = cola.find(c => c.ok), oidas = v.canciones.slice(0, -1).reverse();
-    return `${R ? '' : `<section class="sala"><h1>${nombre(l)}</h1><p class="dicho" style="margin:10px 0 18px">${v.canciones.length ? `Va en ${esc(v.canciones.at(-1).t)}. ` : ''}La música está en otra pestaña o en otro aparato. Desde aquí puedes mover la cola.</p><div class="fila"><button class="fuerte" type="button" data-a="seguir">Seguir la música aquí</button>${botonTerminar()}</div></section>`}
+    const cola = enCola(l, l.va), primera = cola.find(c => c.ok), oidas = v.canciones.slice(0, -1).reverse(), ahora = l.canciones.find(c => c.p === l.va);
+    const repetir = o => { const c = l.canciones.find(x => x.v === o.v); return c?.ok && c.e === 'agregada' && c !== ahora && c !== primera ? `<div class="fila"><button type="button" class="texto" data-a="mover" data-l="${l.id}" data-v="${esc(c.v)}" aria-label="Poner otra vez ${esc(c.t)} después de la que suena">Otra vez</button></div>` : ''; };
+    return `${R ? '' : `<section class="sala"><h1>${nombre(l)}</h1><p class="dicho" style="margin:10px 0 18px">${v.canciones.length ? `Va en ${esc(v.canciones.at(-1).t)}. ` : ''}La música está en otra pestaña o en otro aparato. Desde aquí puedes mover la cola.</p><div class="fila"><button class="fuerte" type="button" data-a="seguir">Seguir la música aquí</button>${ahora ? botonFuera(l, ahora) : ''}${botonTerminar()}</div></section>`}
     <section class="banda dos"><div><h2>Lo que sigue</h2><ol>${cola.map(c => `<li class="can ${c.ok ? '' : 'sono'}">${cara(c.v)}<div><b>${esc(c.t)}</b><small>${esc(c.a)}${c.por ? ` <i>La sugirió ${esc(c.por)}</i>` : ''}${c.ok ? '' : ' <i>No deja sonar aquí, me la salto</i>'}</small></div><div class="fila">${c.ok && c !== primera ? `<button type="button" class="texto" data-a="mover" data-l="${l.id}" data-v="${esc(c.v)}" aria-label="Que ${esc(c.t)} sea la siguiente">Que siga</button>` : ''}<button type="button" aria-label="Quitar ${esc(c.t)} y no ponerla más" data-a="voto" data-l="${l.id}" data-v="${esc(c.v)}" data-n="-1">${ico('menos')}</button></div></li>`).join('') || '<li style="padding:14px 0">No queda nada en la cola. Que alguien sugiera algo.</li>'}</ol>
-      ${oidas.length ? `<h2 style="margin-top:34px">Ya sonaron</h2>${sonadas(oidas)}` : ''}</div><div>${invitados(l)}</div></section>`;
+      ${oidas.length ? `<h2 style="margin-top:34px">Ya sonaron</h2>${sonadas(oidas, repetir)}` : ''}</div><div>${invitados(l)}</div></section>`;
   },
   gustos: () => { const veto = a => D.reglas.find(r => r.texto === `No pongas a ${a}.`); return `<section class="sala"><h1>Esto sé de tus gustos</h1><p class="dicho" style="margin-top:10px">Corrígeme lo que haga falta. Prometo no ofenderme.</p></section>
     <section class="banda"><h2>Lo que más tienes en “me gusta”</h2><p class="nota">Toca un artista para que no te lo ponga.</p><div class="gustos">${D.artistas.map(({ a }) => `<button type="button" aria-pressed="${!veto(a)}" data-a="artista" data-k="${esc(a)}">${esc(a)}</button>`).join('')}</div>
@@ -106,8 +115,9 @@ const VISTAS = {
 };
 const SECC = { dj: 'DJ', reunion: 'Reunión', listas: 'Listas', gustos: 'Gustos' };
 const ruta = () => { const k = location.hash.slice(1); return Object.hasOwn(VISTAS, k) && (k !== 'reunion' || listaViva()) ? k : 'dj'; };
-const sonadas = cs => `<ol>${cs.map(c => `<li class="can">${cara(c.v)}<div><b>${esc(c.t)}</b><small>${esc(c.a)}${c.por ? ` <i>La sugirió ${esc(c.por)}</i>` : ''}</small></div></li>`).join('')}</ol>`;
-const historial = () => { const h = D.reuniones.filter(r => !r.viva); return h.length ? `<h2 style="margin-top:44px">Reuniones</h2><p class="nota">Lo que sonó en cada una.</p>${h.map(r => `<details data-l="r${r.id}" ${abierta === 'r' + r.id ? 'open' : ''}><summary><h2>${esc(r.nombre)}</h2><span>${cuando(r.empezo)}, ${r.canciones.length === 1 ? '1 canción' : r.canciones.length + ' canciones'}</span></summary>${sonadas(r.canciones)}</details>`).join('')}` : ''; };
+const sonadas = (cs, boton = () => '') => `<ol>${cs.map(c => `<li class="can">${cara(c.v)}<div><b>${esc(c.t)}</b><small>${esc(c.a)}${c.por ? ` <i>La sugirió ${esc(c.por)}</i>` : ''}</small></div>${boton(c)}</li>`).join('')}</ol>`;
+const historial = () => { const h = D.reuniones.filter(r => !r.viva); return h.length ? `<h2 style="margin-top:44px">Reuniones</h2><div class="cab"><p class="nota">Lo que sonó en cada una. Sigue aquí aunque borres la lista.</p>${h.length > 1 ? botonOlvidar('todas', 'Borrar todo el historial') : ''}</div>${h.map(r => `<details data-l="r${r.id}" ${abierta === 'r' + r.id ? 'open' : ''}><summary><h2>${esc(r.nombre)}</h2><span>${cuando(r.empezo)}, ${r.canciones.length === 1 ? '1 canción' : r.canciones.length + ' canciones'}</span></summary>${sonadas(r.canciones)}<p style="margin:16px 0 20px">${botonOlvidar(r.id, 'Borrar del historial')}</p></details>`).join('')}` : ''; };
+const botonFuera = (l, c) => `<button type="button" class="conico" data-a="fuera" data-l="${l.id}" data-v="${esc(c.v)}" aria-label="No me gusta ${esc(c.t)}: quitarla y no ponerla más">${ico('menos')}No me gusta</button>`;
 const botonTerminar = () => `<button type="button" class="linea" data-a="terminar">${terminando ? 'Toca otra vez para terminar' : 'Terminar reunión'}</button>`;
 
 // La parte de arriba de la reunión. El video vive fuera de lo que se repinta, para que no se corte la canción.
@@ -118,7 +128,7 @@ function pintarReunion() {
   const l = listaViva() || D.listas.find(x => x.id === R.lista), c = l?.canciones.find(x => x.v === R.video) || R.cancion, sigue = l && enCola(l, l.canciones.find(x => x.v === R.video)?.p ?? R.p).find(x => x.ok);
   const dicho = R.vacia ? 'Me quedé sin discos. Sugieran algo y sigo de una.' : c?.por ? `Esta la pidió ${c.por}. Los reclamos, por esa ventanilla.` : COMENTOS[numero(R.video) % COMENTOS.length];
   const html = `<h1>${R.vacia ? 'Se acabó la cola' : esc(c?.t || 'Prendiendo los parlantes')}</h1>${c && !R.vacia ? `<p class="dicho">${esc(c.a)}</p>` : ''}<p class="dicho">${esc(dicho)}</p>${sigue && !R.vacia ? `<p class="nota">Sigue: <b>${esc(sigue.t)}</b>, de ${esc(sigue.a)}</p>` : ''}
-    <div class="fila">${R.vacia ? '' : `<button class="azul" type="button" data-a="pausar">${R.pausa ? 'Seguir' : 'Pausar'}</button><button type="button" data-a="saltar">Siguiente</button>`}${botonTerminar()}</div>`;
+    <div class="fila"><button type="button" data-a="volver" ${anterior() ? '' : 'disabled'}>Anterior</button>${R.vacia ? '' : `<button class="azul" type="button" data-a="pausar">${R.pausa ? 'Seguir' : 'Pausar'}</button><button type="button" data-a="saltar">Siguiente</button>${c && l ? botonFuera(l, c) : ''}`}${botonTerminar()}</div>`;
   if (html !== ahoraHtml) { const f = document.activeElement?.closest?.('#ahora') && document.activeElement.dataset.a; $('#ahora').innerHTML = ahoraHtml = html; if (f) $(`#ahora [data-a="${f}"]`)?.focus(); }
 }
 function poner(c) {
@@ -134,6 +144,11 @@ function avanzar() {
   const c = l && enCola(l, yo?.p ?? R.p).find(x => x.ok);
   if (c) return poner(c);
   R.p = yo?.p ?? R.p; R.vacia = true; Reproductor.parar(); pintar();
+}
+// La que va antes en la lista. Al volver a ella, la que sonaba queda de siguiente.
+function anterior() {
+  const l = lista(R.lista), p = l?.canciones.find(c => c.v === R.video)?.p ?? R.p;
+  return l && enCola(l, 0).filter(c => c.ok && (R.vacia ? c.p <= p : c.p < p)).at(-1);
 }
 async function anotar() {
   if (!R || !R.id || R.vacia || R.anotada === R.video) return;
@@ -283,7 +298,12 @@ const ACC = {
     if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: l.nombre, text: `Sugiere canciones para "${l.nombre}". El DJ decide si pasan.`, url }); } catch { /* cerró el menú */ } return; }
     try { await navigator.clipboard.writeText(url); avisar('Enlace copiado'); } catch { prompt('Copia el enlace:', url); }
   },
-  anular: d => { if (anulando !== +d.i) { anulando = +d.i; pintar(); setTimeout(() => { if (anulando) { anulando = 0; pintar(); } }, 5000); return; } anulando = 0; return hacer('enlace', { lista: +d.i, anular: true }, 'Enlace anulado. Nadie más puede entrar con él'); },
+  anular: d => confirmado('enlace' + d.i) && hacer('enlace', { lista: +d.i, anular: true }, 'Enlace anulado. Nadie más puede entrar con él'),
+  borrarLista: (d, b) => { if (!confirmado('lista' + d.i)) return; b.disabled = true; return hacer('borrar', { lista: +d.i }, 'Lista borrada, también de YouTube Music'); },
+  borrarHistorial: d => confirmado('historial' + d.i) && hacer('borrar', { reunion: d.i === 'todas' ? d.i : +d.i }, 'Historial borrado', () => { D.reuniones = D.reuniones.filter(r => r.viva || (d.i !== 'todas' && r.id !== +d.i)); }),
+  volver: () => { const c = R && !moviendo && anterior(); if (c) poner(c); },
+  // Quita la que está sonando y sigue de una con la otra. Desde otro aparato, la pestaña que suena la salta al enterarse.
+  fuera: d => hacer('voto', { lista: +d.l, video: d.v, voto: -1 }, 'Fuera de la lista. No la vuelvo a poner', () => { const l = lista(d.l); l.canciones = l.canciones.filter(c => c.v !== d.v); if (R?.video === d.v) avanzar(); }),
   reunir: d => arrancar(+d.i), seguir: () => { const v = viva(); if (v) arrancar(v.lista, v.id); },
   pausar: () => Reproductor.pausar(!R.pausa), saltar: () => avanzar(),
   mover: d => hacer('mover', { lista: +d.l, video: d.v }, 'Listo, esa es la que sigue', () => { const l = lista(d.l), c = l.canciones.find(x => x.v === d.v); l.canciones.forEach(x => { if (x.p > l.va) x.p++; }); c.p = l.va + 1; l.canciones.sort((a, b) => a.p - b.p); }),
