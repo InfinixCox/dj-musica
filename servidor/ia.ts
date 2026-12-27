@@ -31,6 +31,15 @@ const FORMA = {
   },
 };
 
+// Cuando la lista se acaba en plena reunión.
+const PAPEL_SEGUIR = `${PAPEL}
+Esta vez la lista ya está sonando en una reunión y se está acabando. Escoge 12 canciones más para que siga sin que se note el cambio.
+- El pedido sigue mandando: todas tienen que ser del estilo pedido. Solo si pidieron varias canciones de otro estilo en la reunión, mezcla también de ese.
+- Que salten o quiten canciones no cambia el estilo. Quiere decir que busques otras del mismo pedido: otros artistas, otra época u otro ánimo, más parecidas a las que sí dejaron sonar.
+- No repitas nada de lo que ya está en la lista, tampoco en otra versión.
+- "comentario": una frase corta con humor para anunciar que sigues poniendo música.`;
+export type Reunion = { sonaron: string[]; saltadas: string[]; quitadas: string[]; sugeridas: string[]; faltan: string[] };
+
 const PAPEL_JUEZ = `Eres el DJ de una lista de música: colombiano, cálido y pícaro. Un invitado sugiere una canción y tú decides si va con el tono de la lista.
 - Identifica la canción y escribe "titulo" y "artista" bien escritos. Si no es una canción real o no la reconoces, decide "no".
 - "si": va con el ambiente de la lista, aunque no sea idéntica. Sé abierto: es una fiesta de varios.
@@ -49,8 +58,8 @@ type Cancion = { titulo: string; canal: string };
 const enumerar = (m: Cancion[]) => m.map((c, i) => `${i + 1}. ${c.titulo} | ${c.canal}`).join("\n");
 const guiones = (r: string[]) => r.map((x) => `- ${x}`).join("\n") || "- (ninguna)";
 
-export const elegir = (pedido: string, reglas: string[], musica: Cancion[]) =>
-  preguntar<Eleccion>(PAPEL, `Pedido: ${pedido}\n\nReglas y gustos:\n${guiones(reglas)}\n\nSu música:\n${enumerar(musica)}\n\nRecuerda, el pedido es: ${pedido}`, FORMA, (e) => Boolean(e.nombre && Array.isArray(e.canciones) && e.canciones.filter((c) => c.encaja !== false).length), true);
+export const elegir = (pedido: string, reglas: string[], musica: Cancion[], r?: Reunion) =>
+  preguntar<Eleccion>(r ? PAPEL_SEGUIR : PAPEL, `Pedido: ${pedido}\n\nReglas y gustos:\n${guiones(reglas)}\n\nSu música:\n${enumerar(musica)}\n\n${r ? `Ya sonaron, en orden:\n${guiones(r.sonaron)}\n\nLas saltaron rápido:\n${guiones(r.saltadas)}\n\nLas quitaron:\n${guiones(r.quitadas)}\n\nLas pidieron en la reunión y entraron:\n${guiones(r.sugeridas)}\n\nTodavía faltan por sonar:\n${guiones(r.faltan)}\n\n` : ""}Recuerda, el pedido es: ${pedido}`, FORMA, (e) => Boolean(e.nombre && Array.isArray(e.canciones) && e.canciones.filter((c) => c.encaja !== false).length), true);
 
 export const juzgar = (texto: string, lista: { nombre: string; canciones: Cancion[] }, reglas: string[], musica: Cancion[]) =>
   preguntar<Juicio>(PAPEL_JUEZ, `Reglas del dueño:\n${guiones(reglas)}\n\nMúsica disponible:\n${enumerar(musica)}\n\nLista "${lista.nombre}":\n${lista.canciones.map((c) => `- ${c.titulo} | ${c.canal}`).join("\n")}\n\nEl invitado sugiere: ${JSON.stringify(texto)}`, FORMA_JUEZ,
