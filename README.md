@@ -6,7 +6,7 @@ Un DJ con inteligencia artificial y algo de humor. Le dices el plan ("salsa viej
 
 ## Qué hace
 
-- Lee tus canciones con "me gusta" de YouTube y escoge entre ellas. Puede proponer hasta 5 nuevas por lista.
+- Lee tus canciones con "me gusta" de YouTube y escoge entre ellas. Si pides un estilo que casi no tienes, completa con canciones nuevas de ese estilo.
 - Crea la lista, privada, en tu cuenta. La oyes en la app de YouTube Music, así que suena en segundo plano como siempre.
 - Aprende: con un pulgar arriba busca más de ese estilo, con uno abajo saca la canción y no la vuelve a poner. También le puedes anotar reglas.
 - Guarda todas las listas que te ha hecho. Cuando ya no quieras una, la borras desde la página y también sale de YouTube Music.
@@ -38,6 +38,7 @@ Cada copia es de una sola persona: la primera cuenta de YouTube que entra queda 
 
 - Mientras la app de Google esté en modo de prueba, el permiso de YouTube vence cada 7 días y hay que volver a entrar.
 - YouTube da 10.000 unidades al día y agregar cada canción cuesta 50. Alcanza para unas 7 listas diarias de 25 canciones.
+- También da 100 búsquedas al día y cada canción nueva gasta una. Una lista de un estilo que no tienes puede usar unas 25.
 - YouTube no entrega el historial de lo que escuchas, así que el DJ se guía por tus "me gusta" y tus correcciones.
 - En el nivel gratis de Gemini, Google puede usar lo que se le envía para mejorar sus productos. El DJ solo le manda canciones, reglas y pedidos, nunca nombres ni datos de la cuenta.
 - En el modo reunión el video debe quedar a la vista, porque así lo piden las reglas de YouTube, y algunas canciones no dejan que se oigan fuera de YouTube: el DJ se las salta.

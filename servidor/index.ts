@@ -72,14 +72,21 @@ async function accesoDelDueno() {
   return (await pedirToken({ grant_type: "refresh_token", refresh_token: d.permiso })).access_token as string;
 }
 
+type Cancion = { video_id: string; titulo: string; canal: string };
 const plano = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[([].*$/, "").replace(/[^a-z0-9]+/g, " ").trim();
 
 // Busca una canción nueva que propuso la IA. Si lo que aparece no se parece, se descarta.
-async function buscar(titulo: string, artista: string, acceso: string) {
+// Con "flexible" basta el título, porque la IA a veces confunde quién la grabó; entonces el artista es el canal.
+async function buscar(titulo: string, artista: string, acceso: string, flexible = false): Promise<Cancion | undefined> {
   const j = await yt(`search?part=snippet&type=video&videoCategoryId=10&videoEmbeddable=true&maxResults=5&q=${encodeURIComponent(`${artista} ${titulo}`)}`, acceso);
   const t = plano(titulo), a = plano(artista).split(" ").filter((x) => x.length > 2);
   // deno-lint-ignore no-explicit-any
-  return j.items?.find((v: any) => { const d = plano(v.snippet.title.replace(/[([]/g, " ")) + " " + plano(v.snippet.channelTitle); return t && d.includes(t) && a.some((x) => d.includes(x)); })?.id.videoId as string | undefined;
+  const con = (v: any) => plano(v.snippet.title.replace(/[([]/g, " ")) + " " + plano(v.snippet.channelTitle), iguales = t ? (j.items ?? []).filter((v: any) => con(v).includes(t)) : [];
+  // deno-lint-ignore no-explicit-any
+  const suya = iguales.find((v: any) => a.some((x) => con(v).includes(x)));
+  if (suya) return { video_id: suya.id.videoId, titulo, canal: artista };
+  const otra = flexible && t.includes(" ") ? iguales[0] : undefined; // con una sola palabra podría ser cualquier cosa
+  return otra && { video_id: otra.id.videoId, titulo, canal: otra.snippet.channelTitle.replace(/( - Topic|VEVO)$/, "") };
 }
 
 // Lo que el DJ sabe del dueño: reglas, pulgares y su música sin repetidas ni vetadas.
@@ -152,16 +159,25 @@ async function sumar(l: any, c: { video_id: string; titulo: string; canal: strin
   return "agregada";
 }
 
+function laMisma(titulo: string, artista: string, musica: Cancion[]) {
+  const t = plano(titulo), a = plano(artista).split(" ").filter((x) => x.length > 2);
+  return t ? musica.find((m) => plano(m.titulo) === t && a.some((x) => plano(m.canal).includes(x))) : undefined;
+}
+
 // Encuentra el video de una canción: primero en la música del dueño, que no gasta búsquedas, y luego en YouTube.
 async function ubicar(titulo: string, artista: string, musica: { video_id: string; titulo: string; canal: string }[], acceso: string, vivo: boolean) {
-  const t = plano(titulo), a = plano(artista).split(" ").filter((x) => x.length > 2);
-  const mia = musica.find((m) => plano(m.titulo) === t && a.some((x) => plano(m.canal).includes(x)));
+  const mia = laMisma(titulo, artista, musica);
   if (mia && (!vivo || (await incrustables([mia.video_id], acceso)).size)) return mia.video_id;
-  const video = await buscar(titulo, artista, acceso);
+  const video = (await buscar(titulo, artista, acceso))?.video_id;
   if (!video) return;
-  const d = (await yt(`videos?part=contentDetails&id=${video}`, acceso)).items?.[0]?.contentDetails?.duration ?? "";
-  const [, h, m] = d.match(/^PT(?:(\d+)H)?(?:(\d+)M)?/) ?? [];
-  return h || Number(m ?? 0) >= 12 ? undefined : video; // nada de mezclas de horas
+  return (await mezclas([video], acceso)).has(video) ? undefined : video;
+}
+
+// De estos videos (máximo 50), los que duran 12 minutos o más: suelen ser mezclas, no una canción.
+async function mezclas(videos: string[], acceso: string) {
+  const j = videos.length ? await yt(`videos?part=contentDetails&maxResults=50&id=${videos.map(encodeURIComponent).join(",")}`, acceso) : {};
+  // deno-lint-ignore no-explicit-any
+  return new Set<string>((j.items ?? []).filter((v: any) => { const [, d, h, m] = (v.contentDetails?.duration ?? "").match(/^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?/) ?? []; return d || h || Number(m ?? 0) >= 12; }).map((v: any) => v.id));
 }
 
 // El DJ decide si una sugerencia va con la lista.
@@ -203,16 +219,33 @@ async function armarConIA(l: any, acceso: string) {
   if (!hayIA) throw new Fallo(503, "Falta la clave de la IA en el servidor.");
   const { aprendido, musica, vistas } = await suMusica(acceso);
   const e = await elegir(l.pedido, aprendido, musica).catch(() => { throw new Fallo(502, "La IA no respondió bien. Intenta en un momento."); });
-  const filas: { lista_id: number; posicion: number; video_id: string; titulo: string; canal: string; nueva: boolean }[] = [], ya = new Set<string>();
-  let nuevas = 0;
-  for (const c of e.canciones.slice(0, 40)) {
-    const m = c.n > 0 ? musica[c.n - 1] : undefined;
-    if (c.n > 0 ? !m : ++nuevas > 5) continue;
-    const video = m?.video_id ?? await buscar(c.titulo, c.artista, acceso);
-    if (!video || ya.has(video) || (!m && vistas.has(video) && !musica.some((x) => x.video_id === video))) continue;
-    ya.add(video);
-    filas.push({ lista_id: l.id, posicion: filas.length + 1, video_id: video, titulo: m?.titulo ?? c.titulo, canal: m?.canal ?? c.artista, nueva: !m });
+  const escogidas: (Cancion & { nueva: boolean })[] = [], ya = new Set<string>();
+  const antes: Cancion[] = await enDj((q) => q`select video_id, titulo, canal from dj.lista_canciones where nueva and estado = 'agregada'`);
+  let busquedas = 0, sinCupo: unknown;
+  // Una canción nueva se busca primero entre lo que ya se encontró antes: YouTube solo da 100 búsquedas al día.
+  const hallar = async (c: { n: number; titulo: string; artista: string }): Promise<(Cancion & { nueva: boolean }) | undefined> => {
+    const palabras = plano(c.titulo).split(" ").filter((x) => x.length > 2), m = musica[c.n - 1];
+    if (m && (!palabras.length || palabras.some((x) => plano(m.titulo.replace(/[([]/g, " ")).includes(x)))) return { ...m, nueva: false }; // el número y el título hablan de la misma
+    const mia = laMisma(c.titulo, c.artista, musica);
+    if (mia) return { ...mia, nueva: false };
+    if (!palabras.length || vistas.has(plano(c.titulo) + "|" + plano(c.artista))) return; // sin título, o vetada
+    const vieja = laMisma(c.titulo, c.artista, antes);
+    if (vieja) return { ...vieja, nueva: true };
+    if (sinCupo || ++busquedas > 30) return;
+    const hallada = await buscar(c.titulo, c.artista, acceso, true).catch((x) => { sinCupo = x; return undefined; });
+    return hallada && { ...hallada, nueva: !musica.some((x) => x.video_id === hallada.video_id) };
+  };
+  const elegidas = e.canciones.filter((c) => c.encaja !== false).slice(0, 40);
+  for (let i = 0; i < elegidas.length; i += 5) {
+    for (const c of await Promise.all(elegidas.slice(i, i + 5).map(hallar))) {
+      if (!c || ya.has(c.video_id) || (c.nueva && vistas.has(c.video_id))) continue;
+      ya.add(c.video_id);
+      escogidas.push(c);
+    }
   }
+  const largas = await mezclas(escogidas.filter((c) => c.nueva).map((c) => c.video_id), acceso);
+  const filas = escogidas.filter((c) => !largas.has(c.video_id)).map((c, i) => ({ lista_id: l.id, posicion: i + 1, ...c }));
+  if (sinCupo && filas.length < 8) throw sinCupo; // mejor avisar que entregar una lista a medias
   if (!filas.length) throw new Fallo(502, "La IA no encontró canciones para ese pedido. Pídelo con otras palabras.");
   l.nombre = e.nombre.slice(0, 60); l.descripcion = e.comentario.slice(0, 300);
   await enDj(async (q) => {
