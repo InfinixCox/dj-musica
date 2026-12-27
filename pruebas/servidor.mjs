@@ -1,7 +1,7 @@
 // Prueba el servidor con una base de datos y un Google simulados. No toca ninguna cuenta real.
 import { PGlite } from '@electric-sql/pglite'; import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { spawn } from 'child_process'; import http from 'http'; import fs from 'fs'; import assert from 'assert';
-const db = new PGlite(); await db.exec('create schema compras; create table compras.secreta(x int);' + fs.readFileSync('base-de-datos/1-esquema.sql', 'utf8') + fs.readFileSync('base-de-datos/2-listas.sql', 'utf8') + fs.readFileSync('base-de-datos/3-ia.sql', 'utf8') + fs.readFileSync('base-de-datos/4-pagina.sql', 'utf8') + fs.readFileSync('base-de-datos/5-invitados.sql', 'utf8') + fs.readFileSync('base-de-datos/6-reuniones.sql', 'utf8') + "insert into dj.reglas (texto) values ('Nada de Morat');");
+const db = new PGlite(); await db.exec('create schema compras; create table compras.secreta(x int);' + fs.readFileSync('base-de-datos/1-esquema.sql', 'utf8') + fs.readFileSync('base-de-datos/2-listas.sql', 'utf8') + fs.readFileSync('base-de-datos/3-ia.sql', 'utf8') + fs.readFileSync('base-de-datos/4-pagina.sql', 'utf8') + fs.readFileSync('base-de-datos/5-invitados.sql', 'utf8') + fs.readFileSync('base-de-datos/6-reuniones.sql', 'utf8') + 'create schema realtime; create table realtime.avisos (id serial, tema text, publico boolean); create function realtime.send(p jsonb, e text, t text, privado boolean) returns void language sql as $$ insert into realtime.avisos (tema, publico) values (t, not privado) $$;' + fs.readFileSync('base-de-datos/7-en-vivo.sql', 'utf8') + "insert into dj.reglas (texto) values ('Nada de Morat');");
 await db.exec(`insert into dj.listas (nombre) values ('Prueba'); insert into dj.lista_canciones (lista_id, posicion, video_id, titulo, canal) values (1,1,'a','A','X'),(1,2,'borrado','B','X'),(1,3,'corte','C','X'),(1,4,'d','D','X');
   insert into dj.listas (id, nombre, playlist_id, terminada_en) overriding system value values (-5, 'Fiesta', 'PL1', now());
   insert into dj.lista_canciones (lista_id, posicion, video_id, titulo, canal, estado, nueva) select -5, n, substr('mndop', n, 1), 'S' || n, 'X', 'agregada', true from generate_series(1, 5) n`);
@@ -98,6 +98,7 @@ try {
   canal = 'UC2'; [e, c] = await entrar(); assert.equal((await f(`volver?code=x&state=${e}`, { headers: { cookie: c } })).status, 403, 'otra cuenta no puede quedarse con el DJ');
   s.kill(); await pg.stop(); // la base simulada solo atiende una conexión a la vez
   assert.deepEqual((await db.query('select video_id,canal,orden from dj.gustos order by orden')).rows, [{ video_id: 'a', canal: 'Joe Arroyo', orden: 0 }, { video_id: 'c', canal: 'MarcAnthony', orden: 1 }]);
+  const av = (await db.query('select tema, count(*)::int as n from realtime.avisos where publico group by tema')).rows; assert.ok(av.length === 2 && av.every(a => /^dj-[\w-]{32}$/.test(a.tema) && a.n > 5), 'avisa los cambios de cada lista');
   await db.exec('set role dj_app'); await assert.rejects(db.query('select * from compras.secreta')); await db.exec('reset role');
   console.log('Todo bien');
 } catch (x) { console.error(x, salida); process.exitCode = 1; } finally { s.kill(); process.exit(); }

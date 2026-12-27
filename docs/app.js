@@ -15,6 +15,10 @@ let pase = '', V = null, mandando = false;
 if (codigo) try { pase = localStorage.getItem(cajon) || ''; } catch { /* navegador sin almacenamiento */ }
 
 let D = null, fallo = '', reloj, avisoT, abierta = null, enviando = false;
+// Lo último que se vio se muestra de una, mientras llega lo nuevo.
+if (llave && !codigo) try { D = JSON.parse(localStorage.getItem('dj-datos')); } catch { /* se espera al servidor */ }
+let vuelta = 0; // solo cuenta la respuesta del último pedido
+let cambios = 0; // sube con cada cambio hecho aquí: así una respuesta vieja no lo deshace
 const DICHOS = ['Dime qué hay para hoy y yo pongo la música. Tú pones la casa.', 'Cuéntame el plan. Entre más chisme, mejor sale la lista.', 'Aquí estoy, con los parlantes calientes.'];
 const saludo = DICHOS[Math.floor(Math.random() * DICHOS.length)];
 const IDEAS = ['Salsa vieja para bailar', 'Boleros y despecho', 'Bachata para cocinar', 'Lo más reciente de mis me gusta'];
@@ -22,7 +26,7 @@ const IDEAS = ['Salsa vieja para bailar', 'Boleros y despecho', 'Bachata para co
 async function pedirAlServidor(ruta, cuerpo) {
   const permiso = codigo ? (pase && 'Invitado ' + pase) : 'Bearer ' + llave;
   let r;
-  try { r = await fetch(SERVIDOR + ruta, { method: cuerpo ? 'POST' : 'GET', headers: { ...(permiso && { authorization: permiso }), ...(cuerpo && { 'content-type': 'application/json' }) }, body: cuerpo && JSON.stringify(cuerpo) }); }
+  try { r = await fetch(`${SERVIDOR}${ruta}?forceFunctionRegion=${REGION}`, { method: cuerpo ? 'POST' : 'GET', headers: { ...(permiso && { authorization: permiso }), ...(cuerpo && { 'content-type': 'application/json' }) }, body: cuerpo && JSON.stringify(cuerpo) }); }
   catch { throw new Error('No hay conexión con el DJ. Revisa tu internet.'); }
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && codigo) { V = null; clearTimeout(reloj); throw Object.assign(new Error(j.error || 'Este enlace ya no sirve.'), { fin: true }); }
@@ -30,7 +34,7 @@ async function pedirAlServidor(ruta, cuerpo) {
   if (!r.ok) throw new Error(j.error || 'El DJ no respondió bien. Intenta otra vez.');
   return j;
 }
-function salir() { if (R) callar(); llave = ''; D = null; clearTimeout(reloj); try { localStorage.removeItem('dj-sesion'); } catch { /* nada guardado */ } pintar(); }
+function salir() { if (R) callar(); llave = ''; D = null; clearTimeout(reloj); Vivo.escuchar([]); try { localStorage.removeItem('dj-sesion'); localStorage.removeItem('dj-datos'); } catch { /* nada guardado */ } pintar(); }
 
 const ICO = { mas: '<path d="M7 10v10H3V10zM7 10l4-7c2 0 3 1 3 3l-1 4h6c1 0 2 1 2 2l-2 6c0 1-1 2-2 2H7"/>', menos: '<path d="M7 14V4H3v10zM7 14l4 7c2 0 3-1 3-3l-1-4h6c1 0 2-1 2-2l-2-6c0-1-1-2-2-2H7"/>' };
 const ico = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${ICO[n]}</svg>`;
@@ -117,59 +121,74 @@ function pintarReunion() {
     <div class="fila">${R.vacia ? '' : `<button class="azul" type="button" data-a="pausar">${R.pausa ? 'Seguir' : 'Pausar'}</button><button type="button" data-a="saltar">Siguiente</button>`}${botonTerminar()}</div>`;
   if (html !== ahoraHtml) { const f = document.activeElement?.closest?.('#ahora') && document.activeElement.dataset.a; $('#ahora').innerHTML = ahoraHtml = html; if (f) $(`#ahora [data-a="${f}"]`)?.focus(); }
 }
-function poner(c) { Object.assign(R, { video: c.v, p: c.p, cancion: c, vacia: false, pausa: false }); Reproductor.poner(c.v); pintar(); }
-// Pasa a la que sigue según la cola más nueva, por si acaba de entrar una sugerencia.
-async function avanzar() {
-  if (!R || moviendo) return;
-  moviendo = true;
-  try { D = await Promise.race([pedirAlServidor('datos'), new Promise((_, no) => setTimeout(() => no(new Error()), 4000))]); } catch { /* se sigue con lo último que se supo */ }
-  moviendo = false;
-  if (!R || !D) return;
+function poner(c) {
+  Object.assign(R, { video: c.v, p: c.p, cancion: c, vacia: false, pausa: false }); Reproductor.poner(c.v);
+  const l = lista(R.lista), v = viva(); cambios++;
+  if (l) l.va = c.p; if (v && v.canciones.at(-1)?.v !== c.v) v.canciones.push(c);
+  pintar();
+}
+// Pasa de una a la que sigue. La cola ya está al día porque los cambios llegan por aviso.
+function avanzar() {
+  if (!R || moviendo || !D) return;
   const l = D.listas.find(x => x.id === R.lista), yo = l?.canciones.find(c => c.v === R.video);
   const c = l && enCola(l, yo?.p ?? R.p).find(x => x.ok);
   if (c) return poner(c);
   R.p = yo?.p ?? R.p; R.vacia = true; Reproductor.parar(); pintar();
 }
 async function anotar() {
-  if (!R || R.vacia || R.anotada === R.video) return;
-  const v = R.anotada = R.video;
-  try { await pedirAlServidor('suena', { reunion: R.id, video: v, aparato: APARATO }); if (R) { R.mia = true; cargar(); } } catch (e) { if (R?.anotada === v) R.anotada = null; avisar(e.message); } // se reintenta al refrescar
+  if (!R || !R.id || R.vacia || R.anotada === R.video) return;
+  const v = R.anotada = R.video; guardando++;
+  try { await pedirAlServidor('suena', { reunion: R.id, video: v, aparato: APARATO }).finally(() => { guardando--; cambios++; }); if (R) { R.mia = true; cargar(); } } catch (e) { if (R?.anotada === v) R.anotada = null; avisar(e.message); } // se reintenta al refrescar
 }
 const AVISOS = {
-  suena: v => { if (!R || (v && v !== R.video)) return; R.fallas = 0; anotar(); },
+  suena: v => { if (!R || (v && v !== R.video)) return; R.fallas = 0; R.sono = R.video; anotar(); },
   pausa: si => { if (R && R.pausa !== si) { R.pausa = si; pintarReunion(); } },
   termina: v => { if (R && (!v || v === R.video)) avanzar(); },
   bloqueado: () => { if (R) { R.pausa = true; pintarReunion(); avisar('El navegador no dejó arrancar solo. Toca Seguir.'); } },
-  falla: async n => {
+  falla: n => {
     if (!R || R.vacia) return;
     R.fallas = (R.fallas || 0) + 1;
     if (n === 153 || R.fallas > 4) { R.pausa = true; pintarReunion(); return avisar(`YouTube no dejó sonar las canciones aquí (error ${n}).`); }
     avisar(`"${R.cancion.t}" no quiso sonar aquí. Pongo la que sigue.`);
-    if ([100, 101, 150].includes(n)) { const c = D.listas.find(l => l.id === R.lista)?.canciones.find(x => x.v === R.video); if (c) c.ok = false; await pedirAlServidor('suena', { reunion: R.id, video: R.video, falla: true }).catch(() => {}); }
+    if ([100, 101, 150].includes(n)) { const c = D.listas.find(l => l.id === R.lista)?.canciones.find(x => x.v === R.video); if (c) c.ok = false; if (R.id) pedirAlServidor('suena', { reunion: R.id, video: R.video, falla: true }).catch(() => {}); }
     avanzar();
   },
 };
 // Después de cada refresco: ¿otra pestaña tomó la música?, ¿sacaron la que suena?, ¿llegó algo nuevo a una cola vacía?
 function revisar() {
-  if (!R || moviendo) return;
+  if (!R || !R.id || moviendo) return;
   const v = viva(), l = D.listas.find(x => x.id === R.lista);
   if (!v || v.id !== R.id || (R.mia && v.aparato !== APARATO)) { callar(); return avisar(v ? 'La música siguió en otra pestaña.' : 'La reunión terminó.'); }
   if (R.vacia ? enCola(l, R.p).some(c => c.ok) : !l.canciones.some(c => c.v === R.video)) return avanzar();
-  if (!R.pausa) anotar();
+  if (!R.pausa && R.sono === R.video) anotar();
 }
 let despierta = null;
 const noDormir = async () => { try { if (R && !document.hidden) despierta = await navigator.wakeLock.request('screen'); } catch { /* el navegador no lo permite */ } };
 function callar() { R = null; ahoraHtml = ''; Reproductor.parar(); despierta?.release().catch(() => {}); despierta = null; pintar(); }
-async function arrancar(lista, reunion) {
+async function arrancar(id, reunion) {
   if (R || moviendo) return;
-  moviendo = true; R = { lista, id: reunion }; location.hash = 'reunion'; pintar(); scrollTo(0, 0); // el video tiene que estar a la vista antes de sonar
+  const l = lista(id), mia = { lista: id, id: reunion };
+  R = mia; cambios++; guardando++; moviendo = true;
+  if (!reunion) { l.va = 0; D.reuniones = [{ id: 0, lista: id, nombre: l.nombre, aparato: APARATO, empezo: new Date().toISOString(), viva: true, canciones: [] }, ...D.reuniones.map(r => ({ ...r, viva: false }))]; }
+  location.hash = 'reunion'; pintar(); scrollTo(0, 0); // el video tiene que estar a la vista antes de sonar
+  // La primera canción arranca mientras el servidor abre la reunión.
+  const abierta = reunion ? Promise.resolve({ id: reunion }) : pedirAlServidor('reunion', { lista: id, aparato: APARATO });
+  abierta.catch(() => {});
   try {
-    await Promise.all([Reproductor.abrir(AVISOS), reunion || pedirAlServidor('reunion', { lista, aparato: APARATO }).then(r => { R.id = r.id; })]);
-    D = await pedirAlServidor('datos');
-    const l = D.listas.find(x => x.id === lista), c = enCola(l, l.va - 1).find(x => x.ok);
+    await Reproductor.abrir(AVISOS);
+    moviendo = false;
+    if (R !== mia) return;
+    const c = enCola(lista(id), lista(id).va - 1).find(x => x.ok);
     if (!c) throw new Error('Ninguna canción de esta lista deja sonar aquí. Prueba con otra lista.');
-    moviendo = false; noDormir(); poner(c); cargar();
-  } catch (e) { moviendo = false; const id = R?.id; callar(); if (id && !reunion) pedirAlServidor('terminar', { reunion: id }).catch(() => {}); avisar(e.message); cargar(); }
+    noDormir(); poner(c);
+    mia.id = (await abierta).id;
+    if (R !== mia) return void pedirAlServidor('terminar', { reunion: mia.id }).catch(() => {});
+    if (!reunion && viva()) viva().id = mia.id;
+    if (R.sono === R.video) anotar();
+  } catch (e) {
+    moviendo = false; if (R === mia) callar(); avisar(e.message);
+    if (!reunion) abierta.then(r => pedirAlServidor('terminar', { reunion: r.id })).catch(() => {});
+  } finally { guardando--; cambios++; cargar(); }
 }
 
 // Lo que ve un invitado
@@ -189,10 +208,10 @@ function pintarInvitado() {
   const c = id && $('#' + id); if (c) { c.value = val; if (foco) c.focus(); }
 }
 async function cargarInvitado() {
-  clearTimeout(reloj); let fin = false;
-  try { V = await pedirAlServidor('fiesta', { codigo }); fallo = ''; } catch (e) { fin = e.fin; if (fin && pase) { pase = ''; try { localStorage.removeItem(cajon); } catch { /* nada guardado */ } return cargarInvitado(); } fallo = e.message; if (V) avisar(fallo); }
-  pintar();
-  if (!fin && !document.hidden) reloj = setTimeout(cargarInvitado, V?.mias?.some(s => s.d === 'pensando') ? 2500 : V?.vivo ? 10000 : 20000);
+  clearTimeout(reloj); let fin = false; const antes = pase, n = ++vuelta;
+  try { const v = await pedirAlServidor('fiesta', { codigo }); if (antes !== pase || n !== vuelta) return; V = v; fallo = ''; Vivo.escuchar([codigo], () => { if (!document.hidden) cargarInvitado(); }); } catch (e) { fin = e.fin; if (fin && pase) { pase = ''; try { localStorage.removeItem(cajon); } catch { /* nada guardado */ } return cargarInvitado(); } fallo = e.message; if (V) avisar(fallo); if (fin) Vivo.escuchar([]); }
+  pintar(); clearTimeout(reloj);
+  if (!fin && !document.hidden) reloj = setTimeout(cargarInvitado, Vivo.activo ? 30000 : V?.mias?.some(s => s.d === 'pensando') ? 2500 : V?.vivo ? 10000 : 20000);
 }
 
 function pintar() {
@@ -217,15 +236,33 @@ async function cargar() {
   if (codigo) return cargarInvitado();
   clearTimeout(reloj);
   if (!llave) return pintar();
-  if (moviendo) { reloj = setTimeout(cargar, 1000); return; }
-  try { D = await pedirAlServidor('datos'); fallo = ''; } catch (e) { fallo = e.message; if (D) avisar(fallo); }
+  if (guardando) return; // al terminar de guardar se vuelve a pedir
+  const c = cambios, n = ++vuelta;
+  try {
+    const d = await pedirAlServidor('datos');
+    if (n !== vuelta) return;
+    if (c !== cambios) { clearTimeout(reloj); reloj = setTimeout(cargar, 300); return; }
+    D = d; fallo = '';
+    try { localStorage.setItem('dj-datos', JSON.stringify(D)); } catch { /* sin espacio: la próxima vez espera */ }
+    Vivo.escuchar(D.listas.filter(l => l.codigo).map(l => l.codigo), cargar);
+  } catch (e) { fallo = e.message; if (D) avisar(fallo); }
   pintar(); if (D && !fallo) revisar();
   if (!llave || !D || (document.hidden && !R)) return;
   if (D.listas.some(l => l.estado === 'armando' || l.sugerencias.some(s => s.d === 'pensando'))) reloj = setTimeout(cargar, 3000);
-  else if (viva()) reloj = setTimeout(cargar, 8000);
-  else if (D.listas.some(l => l.codigo)) reloj = setTimeout(cargar, 20000);
+  else if (viva()) reloj = setTimeout(cargar, listaViva()?.codigo && Vivo.activo ? 30000 : 8000);
+  else if (D.listas.some(l => l.codigo)) reloj = setTimeout(cargar, Vivo.activo ? 60000 : 20000);
 }
-async function hacer(ruta, cuerpo, bien) { try { await pedirAlServidor(ruta, cuerpo); if (bien) avisar(bien); } catch (e) { avisar(e.message); await cargar(); return false; } await cargar(); return true; }
+// "ya" aplica el cambio en la pantalla de una vez. Si el servidor no pudo, al refrescar vuelve a como estaba.
+let guardando = 0;
+async function hacer(ruta, cuerpo, bien, ya) {
+  let salio = true;
+  if (ya) { cambios++; ya(); pintar(); if (bien) avisar(bien); }
+  guardando++;
+  try { await pedirAlServidor(ruta, cuerpo); if (bien && !ya) avisar(bien); } catch (e) { avisar(e.message); salio = false; }
+  guardando--; cambios++;
+  await cargar(); return salio;
+}
+const lista = id => D.listas.find(l => l.id === +id);
 async function pedir(t) {
   if (enviando) return;
   enviando = true; const i = $('#pedido'); if (i) i.value = '';
@@ -238,8 +275,8 @@ const ACC = {
   ir: d => ir(d.k), entrar: () => { location.href = SERVIDOR + 'entrar'; }, recargar: () => { fallo = ''; pintar(); cargar(); }, salir: async d => { try { await pedirAlServidor('salir', { todas: d.k === 'todas' }); } catch (e) { return avisar(`No pude cerrar la sesión. ${e.message}`); } fallo = ''; salir(); },
   idea: d => { $('#pedido').value = d.k; $('#pedido').focus(); },
   reintentar: d => hacer('reintentar', { id: +d.i }),
-  voto: (d, b) => { b.disabled = true; return hacer('voto', { lista: +d.l, video: d.v, voto: +d.n }, { 1: 'Anotado: más como esa', 0: 'Listo, lo olvido', [-1]: 'Fuera de la lista. No la vuelvo a poner' }[d.n]); },
-  artista: d => { const r = D.reglas.find(x => x.texto === `No pongas a ${d.k}.`); return r ? hacer('olvidar', { id: r.id }, `${d.k} vuelve al juego`) : hacer('regla', { texto: `No pongas a ${d.k}.` }, `Anotado: nada de ${d.k}`); },
+  voto: d => { return hacer('voto', { lista: +d.l, video: d.v, voto: +d.n }, { 1: 'Anotado: más como esa', 0: 'Listo, lo olvido', [-1]: 'Fuera de la lista. No la vuelvo a poner' }[d.n], () => { const l = lista(d.l), c = l.canciones.find(x => x.v === d.v); if (+d.n === -1) l.canciones = l.canciones.filter(x => x !== c); else c.voto = +d.n; }); },
+  artista: d => { const r = D.reglas.find(x => x.texto === `No pongas a ${d.k}.`); return r ? hacer('olvidar', { id: r.id }, `${d.k} vuelve al juego`, () => { D.reglas = D.reglas.filter(x => x !== r); }) : hacer('regla', { texto: `No pongas a ${d.k}.` }, `Anotado: nada de ${d.k}`, () => { D.reglas.push({ id: 0, texto: `No pongas a ${d.k}.` }); }); },
   invitar: d => hacer('enlace', { lista: +d.i }, 'Enlace creado. Ya lo puedes compartir'),
   compartir: async d => {
     const l = D.listas.find(x => x.id == d.i), url = direccion(l);
@@ -249,15 +286,15 @@ const ACC = {
   anular: d => { if (anulando !== +d.i) { anulando = +d.i; pintar(); setTimeout(() => { if (anulando) { anulando = 0; pintar(); } }, 5000); return; } anulando = 0; return hacer('enlace', { lista: +d.i, anular: true }, 'Enlace anulado. Nadie más puede entrar con él'); },
   reunir: d => arrancar(+d.i), seguir: () => { const v = viva(); if (v) arrancar(v.lista, v.id); },
   pausar: () => Reproductor.pausar(!R.pausa), saltar: () => avanzar(),
-  mover: (d, b) => { b.disabled = true; return hacer('mover', { lista: +d.l, video: d.v }, 'Listo, esa es la que sigue'); },
+  mover: d => hacer('mover', { lista: +d.l, video: d.v }, 'Listo, esa es la que sigue', () => { const l = lista(d.l), c = l.canciones.find(x => x.v === d.v); l.canciones.forEach(x => { if (x.p > l.va) x.p++; }); c.p = l.va + 1; l.canciones.sort((a, b) => a.p - b.p); }),
   terminar: async () => {
     if (!terminando) { terminando = setTimeout(() => { terminando = 0; pintar(); }, 5000); return pintar(); }
     clearTimeout(terminando); terminando = 0; const id = R?.id || viva()?.id; if (R) callar();
-    if (await hacer('terminar', { reunion: id }, 'Reunión guardada en Listas')) ir('listas');
+    ir('listas'); hacer('terminar', { reunion: id }, 'Reunión guardada en Listas', () => { const v = viva(); if (v) v.viva = false; });
   },
-  va: d => hacer('va', { lista: +d.l, posicion: +d.p }),
+  va: d => hacer('va', { lista: +d.l, posicion: +d.p }, '', () => { lista(d.l).va = +d.p; }),
   decidir: (d, b) => { b.disabled = true; return hacer('decidir', { id: +d.i, poner: !!d.n }, d.n ? 'Listo, entró a la lista' : 'Listo, salió de la lista'); },
-  olvidar: d => hacer('olvidar', { id: +d.i }, 'Olvidado'),
+  olvidar: d => hacer('olvidar', { id: +d.i }, 'Olvidado', () => { D.reglas = D.reglas.filter(r => r.id !== +d.i); }),
   parecida: d => { const l = D.listas.find(x => x.id == d.i); ir('dj'); pedir(`Una lista parecida a "${l.nombre}" (${l.pedido}), pero con canciones distintas`.slice(0, 500)); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) ACC[b.dataset.a](b.dataset, b); });
@@ -275,6 +312,6 @@ document.addEventListener('submit', async e => {
 });
 addEventListener('hashchange', () => { if (codigo || location.hash.startsWith('#lista=')) return location.reload(); pintar(); scrollTo(0, 0); });
 addEventListener('beforeunload', e => { if (R) e.preventDefault(); }); // para no cortar la fiesta por accidente
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (!R) clearTimeout(reloj); } else { noDormir(); if (D || V) cargar(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (!R) clearTimeout(reloj); } else { noDormir(); if (D || V || fallo) cargar(); } });
 pintar(); cargar();
 }

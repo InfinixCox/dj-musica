@@ -134,6 +134,7 @@ async function sumar(l: any, c: { video_id: string; titulo: string; canal: strin
   if (ya && !forzar) return "quitada";
   if (!await ponerEnYT(l.playlist_id, c.video_id, acceso)) return "no_disponible";
   await enDj(async (q) => {
+    await q`select dj.avisar(${l.id})`;
     const [{ va }] = await q`select va from dj.listas where id = ${l.id} for update`;
     await q`delete from dj.lista_canciones where lista_id = ${l.id} and video_id = ${c.video_id}`;
     let turno: number | null = null;
@@ -187,9 +188,9 @@ async function decidirSugerencia(id: number) {
       const v = o && vivo ? await ubicar(o.titulo, o.canal, musica, acceso, true) : o?.video_id;
       if (v && await sumar(l, { ...o, video_id: v }, s.invitado_id, acceso, vivo) === "agregada") otra = v; else decision = "no";
     }
-    await enDj((q) => q`update dj.sugerencias set decision = ${decision}, razon = ${razon}, titulo = ${c.titulo}, canal = ${c.canal}, video_id = ${video}, otra_video = ${otra} where id = ${id}`);
+    await enDj(async (q) => { await q`update dj.sugerencias set decision = ${decision}, razon = ${razon}, titulo = ${c.titulo}, canal = ${c.canal}, video_id = ${video}, otra_video = ${otra} where id = ${id}`; await q`select dj.avisar(${l.id})`; });
   } catch (e) {
-    await enDj((q) => q`update dj.sugerencias set decision = 'fallo', razon = 'Se me cruzaron los cables. Inténtalo otra vez, esta no te la cuento.' where id = ${id}`);
+    await enDj(async (q) => { const [s] = await q`update dj.sugerencias set decision = 'fallo', razon = 'Se me cruzaron los cables. Inténtalo otra vez, esta no te la cuento.' where id = ${id} returning lista_id`; if (s) await q`select dj.avisar(${s.lista_id})`; });
     throw e;
   }
 }
@@ -359,6 +360,7 @@ const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
       if (voto) await q`insert into dj.votos (video_id, titulo, canal, voto) values (${c.video_id}, ${c.titulo}, ${c.canal}, ${voto}) on conflict (video_id) do update set voto = excluded.voto, votado_en = now()`;
       else await q`delete from dj.votos where video_id = ${c.video_id}`;
       if (voto === -1) await q`update dj.lista_canciones set estado = 'quitada' where lista_id = ${c.lista_id} and video_id = ${c.video_id}`;
+      if (voto === -1) await q`select dj.avisar(${c.lista_id})`;
     });
     return Response.json({ bien: true });
   },
@@ -379,7 +381,7 @@ const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
   async "POST enlace"(req) {
     await exigirSesion(req);
     const { lista, anular } = await cuerpoDe(req), id = Number(lista) || 0;
-    if (anular) { await enDj((q) => q`delete from dj.enlaces where lista_id = ${id}`); return Response.json({ bien: true }); }
+    if (anular) { await enDj(async (q) => { await q`select dj.avisar(${id})`; await q`delete from dj.enlaces where lista_id = ${id}`; }); return Response.json({ bien: true }); }
     const [e] = await enDj((q) => q`insert into dj.enlaces (lista_id, codigo) select id, ${azar().slice(0, 32)} from dj.listas where id = ${id} and terminada_en is not null
       on conflict (lista_id) do update set codigo = enlaces.codigo returning codigo`);
     if (!e) throw new Fallo(400, "Esa lista todavía no está lista.");
@@ -389,7 +391,7 @@ const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
   async "POST va"(req) {
     await exigirSesion(req);
     const { lista, posicion } = await cuerpoDe(req);
-    await enDj((q) => q`update dj.listas set va = ${Math.max(0, Math.trunc(Number(posicion)) || 0)} where id = ${Number(lista) || 0}`);
+    await enDj(async (q) => { await q`update dj.listas set va = ${Math.max(0, Math.trunc(Number(posicion)) || 0)} where id = ${Number(lista) || 0}`; await q`select dj.avisar(${Number(lista) || 0})`; });
     return Response.json({ bien: true });
   },
   // Empieza una reunión con una lista ya creada, desde la primera canción. Solo hay una a la vez.
@@ -404,6 +406,7 @@ const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
       await q`update dj.lista_canciones set incrustable = video_id = any(${si}) where lista_id = ${lista}`;
       await q`update dj.reuniones set terminada_en = now() where terminada_en is null`;
       await q`update dj.listas set va = 0 where id = ${lista}`;
+      await q`select dj.avisar(${lista})`;
       return (await q`insert into dj.reuniones (lista_id, aparato) values (${lista}, ${aparato}) returning id`)[0].id;
     });
     return Response.json({ id });
@@ -416,6 +419,7 @@ const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
       const [m] = await q`select r.lista_id, m.posicion, m.titulo, m.canal, coalesce(i.nombre, '') as por, (select video_id from dj.sonadas s where s.reunion_id = r.id order by s.id desc limit 1) as ultima
         from dj.reuniones r join dj.lista_canciones m on m.lista_id = r.lista_id and m.video_id = ${video} left join dj.invitados i on i.id = m.invitado_id where r.id = ${id} and ${q.unsafe(VIVA)}`;
       if (!m) return false;
+      await q`select dj.avisar(${m.lista_id})`;
       if (c.falla) { await q`update dj.lista_canciones set incrustable = false where lista_id = ${m.lista_id} and video_id = ${video}`; return true; }
       await q`update dj.listas set va = ${m.posicion} where id = ${m.lista_id}`;
       await q`update dj.reuniones set ultima_en = now(), aparato = ${String(c.aparato ?? "").slice(0, 40)} where id = ${id}`;
@@ -435,12 +439,14 @@ const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
       if (!m) throw new Fallo(400, "Esa canción ya pasó.");
       await abrirHueco(q, lista, l.va + 1);
       await q`update dj.lista_canciones set posicion = ${l.va + 1} where lista_id = ${lista} and posicion = 0`;
+      await q`select dj.avisar(${lista})`;
     });
     return Response.json({ bien: true });
   },
   async "POST terminar"(req) {
     await exigirSesion(req);
-    await enDj(async (q) => q`update dj.reuniones set terminada_en = now() where id = ${Number((await cuerpoDe(req)).reunion) || 0} and terminada_en is null`);
+    const id = Number((await cuerpoDe(req)).reunion) || 0;
+    await enDj(async (q) => { const [r] = await q`update dj.reuniones set terminada_en = now() where id = ${id} and terminada_en is null returning lista_id`; if (r) await q`select dj.avisar(${r.lista_id})`; });
     return Response.json({ bien: true });
   },
   // El dueño cambia lo que decidió el DJ sobre una sugerencia. El DJ lo recuerda para las próximas.
@@ -462,8 +468,8 @@ const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
       if (que === "no_disponible") throw new Fallo(400, "No encontré esa canción en YouTube.");
       if (s.otra_video !== video) await sacar(s.otra_video);
     } else await sacar(s.video_id);
-    await enDj((q) => q`update dj.sugerencias set decision = ${poner ? "si" : "no"}, cambiada = true, video_id = ${video ?? null}, otra_video = null,
-      razon = ${poner ? "La puso el dueño de la fiesta. Yo solo trabajo aquí." : "La sacó el dueño de la fiesta. Reclamos, con él."} where id = ${s.id}`);
+    await enDj(async (q) => { await q`select dj.avisar(${l.id})`; await q`update dj.sugerencias set decision = ${poner ? "si" : "no"}, cambiada = true, video_id = ${video ?? null}, otra_video = null,
+      razon = ${poner ? "La puso el dueño de la fiesta. Yo solo trabajo aquí." : "La sacó el dueño de la fiesta. Reclamos, con él."} where id = ${s.id}`; });
     return Response.json({ bien: true });
   },
   // Lo que ve un invitado: el nombre de la lista, lo que ya sonó, las 3 que siguen y sus propias sugerencias. Nada más.
@@ -508,6 +514,7 @@ const RUTAS: Record<string, (req: Request, url: URL) => Promise<Response>> = {
         from dj.sugerencias where creada_en >= ${q.unsafe(HOY)}`;
       if (n.mias >= POR_DIA) return "Ya usaste tus 5 de hoy. Deja algo para los demás.";
       if (n.lista >= 40 || n.todas >= 80) return "Por hoy ya me sugirieron de todo. Vuelve mañana.";
+      await q`select dj.avisar(${yo.lista_id})`;
       return (await q`insert into dj.sugerencias (lista_id, invitado_id, texto) values (${yo.lista_id}, ${yo.id}, ${texto}) returning id`)[0];
     });
     if (typeof s === "string") throw new Fallo(429, s);
@@ -532,7 +539,7 @@ const texto = (t: string, status = 200) => new Response(t, { status, headers: { 
 
 async function atender(req: Request) {
   const url = new URL(req.url), origen = PAGINA ? new URL(PAGINA).origin : "";
-  const cors: Record<string, string> = origen ? { "access-control-allow-origin": origen, "access-control-allow-headers": "authorization, content-type", vary: "Origin" } : {};
+  const cors: Record<string, string> = origen ? { "access-control-allow-origin": origen, "access-control-allow-headers": "authorization, content-type", "access-control-max-age": "7200", vary: "Origin" } : {};
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   const nombre = url.pathname.split("/").filter(Boolean).pop() ?? "", ruta = RUTAS[`${req.method} ${nombre}`];
   let r: Response;

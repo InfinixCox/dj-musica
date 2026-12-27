@@ -32,7 +32,7 @@ Cada copia es de una sola persona: la primera cuenta de YouTube que entra queda 
 4. En [Google Cloud](https://console.cloud.google.com), crea un proyecto, activa **YouTube Data API v3** y crea un cliente de OAuth de tipo aplicación web. Su URI de redireccionamiento es `https://TU-PROYECTO.supabase.co/functions/v1/dj/volver`. Agrega tu correo como usuario de prueba.
 5. Crea una clave de Gemini en [Google AI Studio](https://aistudio.google.com/apikey).
 6. En los secretos de las funciones de Supabase guarda `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GEMINI_API_KEY` y `DJ_PAGINA` (la dirección de tu página, con la barra final).
-7. Pon la dirección de tu servidor en `docs/config.js` y en la línea `Content-Security-Policy` de `docs/index.html`.
+7. En `docs/config.js` pon la dirección de tu servidor, la región de tu base de datos y tu clave pública ("publishable"). Cambia también la dirección en `docs/index.html`: en la línea `Content-Security-Policy` (dos veces) y en `preconnect`.
 
 ## Límites
 
@@ -45,7 +45,7 @@ Cada copia es de una sola persona: la primera cuenta de YouTube que entra queda 
 
 ## Seguridad
 
-- Las claves viven en los secretos de Supabase. La página no tiene ninguna.
+- Las claves privadas viven en los secretos de Supabase. La página solo lleva la clave pública, que abre los avisos en vivo. Esos avisos van vacíos: dicen que algo cambió, no qué.
 - El servidor trabaja con un rol que solo ve el esquema `dj`, y de cada sesión guarda solo una huella (SHA-256).
 - La página solo ejecuta su propio código y solo se conecta a tu Supabase (Content Security Policy). La única excepción es el reproductor oficial de YouTube, que se carga al empezar una reunión.
 - Se puede cerrar la sesión en un aparato o en todos, y ahí mismo deja de servir. Si no, vence a los 30 días.
