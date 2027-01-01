@@ -70,7 +70,9 @@ const sugerencia = (s, dueno) => `<li class="sug"><div class="fila"><b>${esc(s.t
 const direccion = l => `${location.origin}${location.pathname}#lista=${l.codigo}`;
 // El dueño busca una canción y la pone él mismo.
 let hallazgo = null; // { lista, texto, items } de la última búsqueda; sin items mientras busca
-const ponerUna = l => { const h = hallazgo?.lista === l.id && hallazgo; return `<form class="pedir" data-f="buscar" data-l="${l.id}" style="margin:12px 0"><input id="poner${l.id}" aria-label="Canción que quieres poner" placeholder="Pon tú una canción" maxlength="120" autocomplete="off" enterkeyhint="search"><button class="azul" ${h && !h.items ? 'disabled' : ''}>Buscar</button></form>
+const cambiando = new Set(); // listas que la IA está cambiando
+const pedirCambio = l => `<form class="pedir" data-f="cambiar" data-l="${l.id}" style="margin:12px 0"><input id="cambio${l.id}" aria-label="Qué le cambio a la lista" placeholder="Pide un cambio: sin salsa" maxlength="300" autocomplete="off" enterkeyhint="send"><button class="azul" ${cambiando.has(l.id) ? 'disabled' : ''}>Cambiar</button></form>${cambiando.has(l.id) ? '<p class="nota" role="status">Revisando canción por canción. Puede tardar un par de minutos.</p>' : ''}`;
+const ponerUna = l => { const h = hallazgo?.lista === l.id && hallazgo; return `${pedirCambio(l)}<form class="pedir" data-f="buscar" data-l="${l.id}" style="margin:12px 0"><input id="poner${l.id}" aria-label="Canción que quieres poner" placeholder="Pon tú una canción" maxlength="120" autocomplete="off" enterkeyhint="search"><button class="azul" ${h && !h.items ? 'disabled' : ''}>Buscar</button></form>
   ${h ? `<div class="hallazgo"><div class="fila"><p class="nota" role="status">${!h.items ? 'Buscando en la maleta…' : h.items.length ? '¿Cuál es?' : `No encontré "${esc(h.texto)}". Prueba escribiendo también el artista.`}</p>${h.items ? '<button type="button" data-a="cerrarBusqueda">Cerrar</button>' : ''}</div>${sonadas(h.items || [], c => `<div class="fila"><button type="button" class="texto" data-a="agregar" data-l="${l.id}" data-v="${esc(c.v)}" aria-label="Agregar ${esc(c.t)}, de ${esc(c.a)}">Agregar</button></div>`)}</div>` : ''}`; };
 const deQuien = c => c.por ? ` <i>La sugirió ${esc(c.por)}</i>` : c.mia ? ' <i>La pusiste tú</i>' : '';
 const invitados = l => l.codigo ? `<div class="cab"><h2>Lo que sugirieron</h2><button class="linea" type="button" data-a="compartir" data-i="${l.id}">Compartir enlace</button></div>
@@ -348,6 +350,13 @@ document.addEventListener('submit', async e => {
     try { yo.items = await pedirAlServidor('buscar', { texto: t }); if (hallazgo === yo && i.id && $('#' + i.id)) $('#' + i.id).value = ''; }
     catch (x) { if (hallazgo === yo) hallazgo = null; avisar(x.message); }
     return pintar();
+  }
+  if (f === 'cambiar') {
+    const l = +e.target.dataset.l; if (cambiando.has(l)) return;
+    i.value = ''; cambiando.add(l); pintar();
+    try { const r = await pedirAlServidor('cambiar', { lista: l, texto: t }); avisar(`Saqué ${r.quitadas} y puse ${r.nuevas}. ${r.comentario}`); }
+    catch (x) { avisar(x.message); setTimeout(() => { const c = $('#cambio' + l); if (c && !c.value) c.value = t; }); }
+    cambiando.delete(l); cambios++; pintar(); return cargar();
   }
   if (f === 'pedir') { if (!D.listas.some(l => l.estado === 'armando')) pedir(t); return; }
   i.value = ''; if (!await hacer('regla', { texto: t }, 'Anotado') && $('#regla')) $('#regla').value = t;

@@ -11,7 +11,7 @@ Un DJ con inteligencia artificial y algo de humor. Le dices el plan ("salsa viej
 - Aprende: con un pulgar arriba busca más de ese estilo, con uno abajo saca la canción y no la vuelve a poner. También le puedes anotar reglas.
 - Guarda todas las listas que te ha hecho. Cuando ya no quieras una, la borras desde la página y también sale de YouTube Music.
 - Un enlace por lista para tus invitados: sugieren canciones, el DJ aprueba, rechaza o propone otra, y tú puedes cambiar lo que decidió.
-- **Modo reunión**, para el computador conectado al parlante: la música suena en la página con el reproductor oficial de YouTube. El DJ sabe qué sonó y qué falta, mete las sugerencias aprobadas entre las que siguen y guarda el historial. Puedes volver a la anterior, repetir una que ya sonó o quitar la que está sonando. El historial se borra aparte. Tú también puedes buscar y poner canciones, y cuando la cola se acaba el DJ sigue solo, según lo que sonó, lo que saltaste y lo que quitaste.
+- **Modo reunión**, para el computador conectado al parlante: la música suena en la página con el reproductor oficial de YouTube. El DJ sabe qué sonó y qué falta, mete las sugerencias aprobadas entre las que siguen y guarda el historial. Puedes volver a la anterior, repetir una que ya sonó o quitar la que está sonando. El historial se borra aparte. Tú también puedes buscar y poner canciones, y cuando la cola se acaba el DJ sigue solo, según lo que sonó, lo que saltaste y lo que quitaste. Si una lista no quedó como querías, le pides un cambio ("quita la salsa") y la rehace.
 
 ## Cómo está hecho
 

@@ -10,6 +10,7 @@ export type Eleccion = { nombre: string; comentario: string; canciones: { n: num
 const PAPEL = `Eres un DJ colombiano con humor: cálido, pícaro y breve, nunca grosero ni burlón con quien te pide música.
 Armas una lista de reproducción que cumple el pedido. "Su música" son canciones que ya le gustan (numeradas; las primeras son las más recientes): sirven para conocerlo, no para rellenar.
 - Lo primero es el pedido. Si nombra un género, una época, un artista, una fecha o un tema, TODAS las canciones tienen que ser de eso. Que una canción le guste no es razón para ponerla: con un pedido de cumbia navideña no va ninguna salsa ni merengue, ni siquiera los bailables y famosos.
+- Un lugar, una familia o una fecha no son un estilo. Si el pedido ya nombra estilos, no agregues el género típico del lugar: "diciembre en el Valle del Cauca, con clásicos de navidad, cumbia, etc." pide clásicos decembrinos y cumbia, no salsa. El "etc." es más de lo mismo.
 - Si pide varias cosas, repártelas parejo, y prefiere las que cumplen varias a la vez.
 - Escribe primero en "estilo" qué géneros o temas caben en el pedido y cuáles no. Luego, por cada canción, su género o tema real en "genero", y en "encaja" si de verdad cumple el pedido. Si no encaja, no la pongas.
 - De "Su música" usa solo las que encajan. Es normal que sean dos, una o ninguna. No estires el pedido para meterlas ("también es bailable", "también es colombiana" no cuentan). Completa con canciones nuevas del estilo pedido, las que hagan falta, aunque sean casi todas.
@@ -40,6 +41,15 @@ Esta vez la lista ya está sonando en una reunión y se está acabando. Escoge 1
 - "comentario": una frase corta con humor para anunciar que sigues poniendo música.`;
 export type Reunion = { sonaron: string[]; saltadas: string[]; quitadas: string[]; sugeridas: string[]; faltan: string[] };
 
+// Cuando el dueño pide un cambio a una lista que ya existe.
+const PAPEL_CAMBIAR = `${PAPEL}
+Esta vez la lista ya existe y te piden un cambio. Escribe la lista completa como debe quedar.
+- El cambio manda sobre todo lo demás, también sobre el pedido original y sus gustos.
+- Revisa una por una las canciones de la lista actual: escribe su género real y quita TODAS las que el cambio no quiere. Las demás déjalas, con su número.
+- Por cada una que quites, pon una nueva que sí cumpla, salvo que pida una lista más corta. Si pide más canciones, agrégalas.
+- Si pide otro orden, ordénala así.
+- "comentario": una frase corta con humor sobre el cambio.`;
+
 const PAPEL_JUEZ = `Eres el DJ de una lista de música: colombiano, cálido y pícaro. Un invitado sugiere una canción y tú decides si va con el tono de la lista.
 - Identifica la canción y escribe "titulo" y "artista" bien escritos. Si no es una canción real o no la reconoces, decide "no".
 - "si": va con el ambiente de la lista, aunque no sea idéntica. Sé abierto: es una fiesta de varios.
@@ -60,6 +70,10 @@ const guiones = (r: string[]) => r.map((x) => `- ${x}`).join("\n") || "- (ningun
 
 export const elegir = (pedido: string, reglas: string[], musica: Cancion[], r?: Reunion) =>
   preguntar<Eleccion>(r ? PAPEL_SEGUIR : PAPEL, `Pedido: ${pedido}\n\nReglas y gustos:\n${guiones(reglas)}\n\nSu música:\n${enumerar(musica)}\n\n${r ? `Ya sonaron, en orden:\n${guiones(r.sonaron)}\n\nLas saltaron rápido:\n${guiones(r.saltadas)}\n\nLas quitaron:\n${guiones(r.quitadas)}\n\nLas pidieron en la reunión y entraron:\n${guiones(r.sugeridas)}\n\nTodavía faltan por sonar:\n${guiones(r.faltan)}\n\n` : ""}Recuerda, el pedido es: ${pedido}`, FORMA, (e) => Boolean(e.nombre && Array.isArray(e.canciones) && e.canciones.filter((c) => c.encaja !== false).length), true);
+
+// Las canciones de la lista van primero en "musica", así que sus números son del 1 a "cuantas".
+export const cambiar = (pedido: string, cambio: string, reglas: string[], musica: Cancion[], cuantas: number) =>
+  preguntar<Eleccion>(PAPEL_CAMBIAR, `Cambio que piden: ${cambio}\n\nPedido original: ${pedido}\n\nReglas y gustos:\n${guiones(reglas)}\n\nLista actual:\n${enumerar(musica.slice(0, cuantas))}\n\nSu música:\n${musica.slice(cuantas).map((c, i) => `${cuantas + i + 1}. ${c.titulo} | ${c.canal}`).join("\n")}\n\nRecuerda, el cambio es: ${cambio}`, FORMA, (e) => Boolean(Array.isArray(e.canciones) && e.canciones.filter((c) => c.encaja !== false).length), true);
 
 export const juzgar = (texto: string, lista: { nombre: string; canciones: Cancion[] }, reglas: string[], musica: Cancion[]) =>
   preguntar<Juicio>(PAPEL_JUEZ, `Reglas del dueño:\n${guiones(reglas)}\n\nMúsica disponible:\n${enumerar(musica)}\n\nLista "${lista.nombre}":\n${lista.canciones.map((c) => `- ${c.titulo} | ${c.canal}`).join("\n")}\n\nEl invitado sugiere: ${JSON.stringify(texto)}`, FORMA_JUEZ,
